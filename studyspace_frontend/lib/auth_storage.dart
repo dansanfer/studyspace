@@ -18,7 +18,11 @@ class AuthStorage {
       _webMemorySession = raw;
       return;
     }
-    await _secureStorage.write(key: _sessionKey, value: raw);
+    try {
+      await _secureStorage.write(key: _sessionKey, value: raw);
+    } catch (_) {
+      // Falha silenciosa caso o Keystore do dispositivo esteja indisponível
+    }
   }
 
   Future<AuthSession?> readSession() async {
@@ -26,7 +30,12 @@ class AuthStorage {
     if (kIsWeb) {
       raw = _webMemorySession;
     } else {
-      raw = await _secureStorage.read(key: _sessionKey);
+      try {
+        raw = await _secureStorage.read(key: _sessionKey);
+      } catch (_) {
+        await clearSession();
+        return null;
+      }
     }
 
     if (raw == null || raw.isEmpty) return null;
@@ -38,6 +47,7 @@ class AuthStorage {
       }
       return session;
     } catch (_) {
+      await clearSession();
       return null;
     }
   }

@@ -33,6 +33,15 @@ _MAX_ATTEMPTS = 8
 _WINDOW_SECONDS = 300
 
 
+def _extract_client_ip(request: Request) -> str:
+    forwarded_for = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded_for:
+        first_ip = forwarded_for.split(",")[0].strip()
+        if first_ip:
+            return first_ip[:64]
+    return request.client.host if request.client else "unknown"
+
+
 def hash_password(password: str) -> str:
     pw_bytes = password.encode("utf-8")[:72]
     return bcrypt.hashpw(pw_bytes, bcrypt.gensalt()).decode("utf-8")
@@ -59,12 +68,15 @@ def create_access_token(user_id: int) -> str:
 
 
 def enforce_login_rate_limit(request: Request, email: str) -> None:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _extract_client_ip(request)
     key = f"{client_ip}:{email.strip().lower()}"
     now = time.monotonic()
     q = _login_attempts[key]
     while q and (now - q[0]) > _WINDOW_SECONDS:
         q.popleft()
+    if not q:
+        _login_attempts.pop(key, None)
+        return
     if len(q) >= _MAX_ATTEMPTS:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -73,13 +85,13 @@ def enforce_login_rate_limit(request: Request, email: str) -> None:
 
 
 def record_failed_login(request: Request, email: str) -> None:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _extract_client_ip(request)
     key = f"{client_ip}:{email.strip().lower()}"
     _login_attempts[key].append(time.monotonic())
 
 
 def clear_login_attempts(request: Request, email: str) -> None:
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _extract_client_ip(request)
     key = f"{client_ip}:{email.strip().lower()}"
     _login_attempts.pop(key, None)
 
