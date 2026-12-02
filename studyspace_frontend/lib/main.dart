@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'app_theme.dart';
@@ -38,6 +39,52 @@ void main() {
 class StudySpaceApp extends StatelessWidget {
   const StudySpaceApp({super.key});
 
+  Widget _wrapMobileFrame(BuildContext context, Widget child) {
+    if (!kIsWeb) return child;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isWide = constraints.maxWidth >= 560;
+        if (!isWide) {
+          return child;
+        }
+
+        return Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF141B18), Color(0xFF212B26)],
+            ),
+          ),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(vertical: 16),
+          child: Container(
+            width: 412,
+            constraints: const BoxConstraints(maxHeight: 900),
+            decoration: BoxDecoration(
+              color: AppColors.bgPaper,
+              borderRadius: BorderRadius.circular(32),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.14),
+                width: 2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.5),
+                  blurRadius: 36,
+                  offset: const Offset(0, 16),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -54,22 +101,7 @@ class StudySpaceApp extends StatelessWidget {
         );
       },
       builder: (context, child) {
-        return LayoutBuilder(
-          builder: (context, constraints) {
-            final isWide = constraints.maxWidth >= 600;
-            if (!isWide) {
-              return child ?? const SizedBox.shrink();
-            }
-            return Container(
-              color: AppColors.bgPaper,
-              alignment: Alignment.center,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: child ?? const SizedBox.shrink(),
-              ),
-            );
-          },
-        );
+        return _wrapMobileFrame(context, child ?? const SizedBox.shrink());
       },
       home: const AuthGate(),
     );
@@ -121,6 +153,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
+    final study = context.watch<StudyProvider>();
     if (!auth.isAuthenticated) {
       return const LoginScreen();
     }
@@ -134,36 +167,38 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           children: _telas,
         ),
       ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          child: Container(
-            height: 64,
-            decoration: BoxDecoration(
-              color: AppColors.navBarDark,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  blurRadius: 18,
-                  offset: const Offset(0, 8),
+      bottomNavigationBar: study.modoUltraFoco
+          ? null
+          : SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                child: Container(
+                  height: 64,
+                  decoration: BoxDecoration(
+                    color: AppColors.navBarDark,
+                    borderRadius: BorderRadius.circular(18),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.18),
+                        blurRadius: 18,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _buildNavItem(0, Icons.timer_outlined, 'Foco'),
+                      _buildNavItem(1, Icons.headphones_outlined, 'Rádio'),
+                      _buildNavItem(2, Icons.menu_book_outlined, 'Matérias'),
+                      _buildNavItem(3, Icons.bar_chart_rounded, 'Métricas'),
+                      _buildNavItem(4, Icons.person_outline_rounded, 'Perfil'),
+                    ],
+                  ),
                 ),
-              ],
+              ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildNavItem(0, Icons.timer_outlined, 'Foco'),
-                _buildNavItem(1, Icons.headphones_outlined, 'Rádio'),
-                _buildNavItem(2, Icons.menu_book_outlined, 'Matérias'),
-                _buildNavItem(3, Icons.bar_chart_rounded, 'Métricas'),
-                _buildNavItem(4, Icons.person_outline_rounded, 'Perfil'),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -196,7 +231,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 }
 
 // ============================================================================
-// TELA 01: ESPAÇO DE FOCO (TIMER / POMODORO)
+// TELA 01: ESPAÇO DE FOCO (TIMER + MODO ULTRA FOCO / NÃO PERTURBE)
 // ============================================================================
 class FocoScreen extends StatelessWidget {
   const FocoScreen({super.key});
@@ -204,6 +239,7 @@ class FocoScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final study = context.watch<StudyProvider>();
+    final audio = context.read<AudioMixerProvider>();
     final materiaAtual = study.materiaAtual;
 
     return SingleChildScrollView(
@@ -222,30 +258,79 @@ class FocoScreen extends StatelessWidget {
                   Text('Seu espaço de foco.', style: AppTypography.serifTitle()),
                 ],
               ),
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.cardCream,
-                  shape: BoxShape.circle,
-                  border:
-                      Border.all(color: Colors.black.withValues(alpha: 0.06)),
+              GestureDetector(
+                onTap: () async {
+                  final ativar = !study.modoUltraFoco;
+                  study.alternarModoUltraFoco(ativar);
+                  if (ativar) {
+                    await audio.stopAll();
+                  }
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          ativar
+                              ? 'Modo Ultra Foco ativo: barra oculta e sons pausados. Ative o Não Perturbe/Avião no sistema se desejar.'
+                              : 'Modo Ultra Foco desativado.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: study.modoUltraFoco
+                        ? AppColors.terracotta
+                        : AppColors.cardCream,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                        color: Colors.black.withValues(alpha: 0.08)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        study.modoUltraFoco
+                            ? Icons.do_not_disturb_on_rounded
+                            : Icons.do_not_disturb_alt_rounded,
+                        color: study.modoUltraFoco
+                            ? AppColors.cardPetroleum
+                            : AppColors.textDark,
+                        size: 16,
+                      ),
+                      const SizedBox(width: 5),
+                      Text(
+                        study.modoUltraFoco ? 'Sair DND' : 'Não Perturbe',
+                        style: AppTypography.body(
+                          size: 11,
+                          weight: FontWeight.w700,
+                          color: study.modoUltraFoco
+                              ? AppColors.cardPetroleum
+                              : AppColors.textDark,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                child: const Icon(Icons.shield_outlined,
-                    color: AppColors.textDark, size: 20),
               ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 20),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 26),
             decoration: BoxDecoration(
-              color: AppColors.cardPetroleum,
-              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1F352E), Color(0xFF14231E)],
+              ),
+              borderRadius: BorderRadius.circular(26),
               boxShadow: [
                 BoxShadow(
-                  color: AppColors.cardPetroleum.withValues(alpha: 0.25),
+                  color: AppColors.cardPetroleum.withValues(alpha: 0.28),
                   blurRadius: 24,
                   offset: const Offset(0, 12),
                 ),
@@ -275,7 +360,7 @@ class FocoScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: 18),
                 GestureDetector(
                   onTap: () => _abrirSeletorDisciplina(context, study),
                   child: Container(
@@ -311,7 +396,7 @@ class FocoScreen extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: 30),
+                const SizedBox(height: 28),
                 SizedBox(
                   width: 216,
                   height: 216,
@@ -333,9 +418,11 @@ class FocoScreen extends StatelessWidget {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            study.modoPausa
-                                ? 'RESPIRE E DESCANSE'
-                                : 'AGORA, CONCENTRE-SE',
+                            study.modoUltraFoco
+                                ? 'ULTRA FOCO · DND'
+                                : (study.modoPausa
+                                    ? 'RESPIRE E DESCANSE'
+                                    : 'AGORA, CONCENTRE-SE'),
                             style: AppTypography.eyebrow(
                                     color: AppColors.textMutedLight)
                                 .copyWith(fontSize: 9),
@@ -357,7 +444,7 @@ class FocoScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 32),
+                const SizedBox(height: 30),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -490,7 +577,7 @@ class FocoScreen extends StatelessWidget {
 }
 
 // ============================================================================
-// TELA 02: RÁDIO DE FOCO & SONS DE AMBIENTE
+// TELA 02: RÁDIO DE FOCO, SONS DE AMBIENTE & INTEGRAÇÕES
 // ============================================================================
 class AmbienteSonoroScreen extends StatelessWidget {
   const AmbienteSonoroScreen({super.key});
@@ -505,24 +592,44 @@ class AmbienteSonoroScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('RÁDIO DE FOCO', style: AppTypography.eyebrow()),
-          const SizedBox(height: 4),
-          Text('Seu ambiente sonoro.', style: AppTypography.serifTitle()),
-          const SizedBox(height: 18),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('RÁDIO DE FOCO', style: AppTypography.eyebrow()),
+                  const SizedBox(height: 4),
+                  Text('Seu ambiente sonoro.', style: AppTypography.serifTitle()),
+                ],
+              ),
+              IconButton(
+                onPressed: () => _modalAdicionarFonte(context, audio),
+                style: IconButton.styleFrom(
+                  backgroundColor: AppColors.cardCream,
+                ),
+                tooltip: 'Adicionar rádio ao vivo ou áudio',
+                icon: const Icon(Icons.add_link_rounded,
+                    color: AppColors.textDark, size: 20),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
               color: AppColors.cardCream,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
+              border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
             ),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
                     Container(
-                      width: 60,
-                      height: 60,
+                      width: 56,
+                      height: 56,
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(14),
                         gradient: const LinearGradient(
@@ -534,11 +641,16 @@ class AmbienteSonoroScreen extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          const Icon(Icons.nightlight_round,
-                              color: AppColors.terracotta, size: 18),
-                          const SizedBox(height: 3),
+                          Icon(
+                            track.isLiveStream
+                                ? Icons.cell_tower_rounded
+                                : Icons.music_note_rounded,
+                            color: AppColors.terracotta,
+                            size: 18,
+                          ),
+                          const SizedBox(height: 2),
                           Text(
-                            'focus mix',
+                            track.isLiveStream ? 'AO VIVO' : 'PLAYLIST',
                             style: AppTypography.eyebrow(
                                     color: AppColors.textLight)
                                 .copyWith(fontSize: 8),
@@ -552,7 +664,10 @@ class AmbienteSonoroScreen extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            audio.musicError ?? 'TOCANDO AGORA',
+                            audio.musicError ??
+                                (audio.isMusicPlaying
+                                    ? 'TOCANDO AGORA'
+                                    : 'SELECIONADA'),
                             style: AppTypography.eyebrow(
                                     color: audio.musicError != null
                                         ? AppColors.dangerRed
@@ -564,7 +679,7 @@ class AmbienteSonoroScreen extends StatelessWidget {
                               style: AppTypography.serifTitle(size: 16)),
                           const SizedBox(height: 2),
                           Text(
-                            track.artistBpm,
+                            track.category,
                             style: AppTypography.body(
                                 size: 11, color: AppColors.textEyebrow),
                           ),
@@ -604,46 +719,89 @@ class AmbienteSonoroScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  height: 34,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: audio.playlist.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 8),
-                    itemBuilder: (_, idx) {
-                      final item = audio.playlist[idx];
-                      final selected = idx == audio.currentTrackIndex;
-                      return GestureDetector(
-                        onTap: () => audio.selectTrack(idx),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 12, vertical: 6),
-                          decoration: BoxDecoration(
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Playlist individual',
+                      style: AppTypography.body(
+                          size: 11,
+                          weight: FontWeight.w600,
+                          color: AppColors.textEyebrow),
+                    ),
+                    GestureDetector(
+                      onTap: () => _modalAdicionarFonte(context, audio),
+                      child: Text(
+                        '+ Rádio ao vivo / Áudio',
+                        style: AppTypography.body(
+                          size: 11,
+                          weight: FontWeight.w700,
+                          color: AppColors.terracottaDeep,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: List.generate(audio.playlist.length, (idx) {
+                    final item = audio.playlist[idx];
+                    final selected = idx == audio.currentTrackIndex;
+                    return GestureDetector(
+                      onTap: () => audio.selectTrack(idx),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? AppColors.cardPetroleum
+                              : AppColors.bgPaper,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Text(
+                          item.title,
+                          style: AppTypography.body(
+                            size: 11,
+                            weight: FontWeight.w700,
                             color: selected
-                                ? AppColors.cardPetroleum
-                                : AppColors.bgPaper,
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            item.title,
-                            style: AppTypography.body(
-                              size: 11,
-                              weight: FontWeight.w700,
-                              color: selected
-                                  ? AppColors.textLight
-                                  : AppColors.textDark,
-                            ),
+                                ? AppColors.textLight
+                                : AppColors.textDark,
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
+                    );
+                  }),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _buildMusicServiceBadge(
+                  context: context,
+                  titulo: 'Spotify',
+                  subtitulo: 'Abrir app / foco',
+                  icone: Icons.graphic_eq_rounded,
+                  corDestaque: const Color(0xFF1DB954),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _buildMusicServiceBadge(
+                  context: context,
+                  titulo: 'Apple Music',
+                  subtitulo: 'Abrir app / foco',
+                  icone: Icons.library_music_rounded,
+                  corDestaque: const Color(0xFFFA243C),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 22),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -687,6 +845,126 @@ class AmbienteSonoroScreen extends StatelessWidget {
             onChanged: (v) => audio.setAmbientVolume('vento', v),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildMusicServiceBadge({
+    required BuildContext context,
+    required String titulo,
+    required String subtitulo,
+    required IconData icone,
+    required Color corDestaque,
+  }) {
+    return GestureDetector(
+      onTap: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Atalho $titulo pronto para integração externa (use url_launcher com seu link/playlist).',
+            ),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.cardCream,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
+        ),
+        child: Row(
+          children: [
+            Icon(icone, color: corDestaque, size: 20),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(titulo,
+                      style: AppTypography.body(
+                          size: 12, weight: FontWeight.w700)),
+                  Text(subtitulo,
+                      style: AppTypography.body(
+                          size: 10, color: AppColors.textEyebrow)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _modalAdicionarFonte(BuildContext context, AudioMixerProvider audio) {
+    final nomeCtrl = TextEditingController(text: 'Lofi Live Stream');
+    final urlCtrl = TextEditingController();
+    bool aoVivo = true;
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cardCream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Rádio Lo-Fi ao Vivo ou Áudio',
+                  style: AppTypography.serifTitle(size: 19)),
+              const SizedBox(height: 12),
+              TextField(
+                controller: nomeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Nome da rádio ou faixa',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: urlCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'URL do stream (.mp3 / .aac / stream) ou áudio',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text('Marcar como transmissão ao vivo',
+                    style:
+                        AppTypography.body(size: 12, weight: FontWeight.w700)),
+                value: aoVivo,
+                onChanged: (v) => setModalState(() => aoVivo = v),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.cardPetroleum,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () async {
+                    if (urlCtrl.text.trim().isEmpty) return;
+                    await audio.adicionarFaixaOuStream(
+                      titulo: nomeCtrl.text,
+                      fonte: urlCtrl.text,
+                      aoVivo: aoVivo,
+                    );
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('Adicionar e Tocar'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -763,7 +1041,7 @@ class AmbienteSonoroScreen extends StatelessWidget {
 }
 
 // ============================================================================
-// TELA 03: SUAS MATÉRIAS & ENTREGAS
+// TELA 03: SUAS MATÉRIAS & ENTREGAS (ATUALIZAÇÃO A CADA SEGUNDO)
 // ============================================================================
 class MateriasEntregasScreen extends StatelessWidget {
   const MateriasEntregasScreen({super.key});
@@ -824,12 +1102,14 @@ class MateriasEntregasScreen extends StatelessWidget {
                   )
                 : Column(
                     children: study.disciplinas.map((d) {
-                      final estudados = (d['studied_minutes'] as int?) ?? 0;
-                      final meta = (d['goal_minutes'] as int?) ?? 1200;
-                      final progresso =
-                          meta > 0 ? (estudados / meta).clamp(0.0, 1.0) : 0.0;
-                      final horas = estudados ~/ 60;
-                      final mins = estudados % 60;
+                      final totalSeg = study.segundosTotaisDisciplina(d);
+                      final metaSeg = ((d['goal_minutes'] as int?) ?? 1200) * 60;
+                      final progresso = metaSeg > 0
+                          ? (totalSeg / metaSeg).clamp(0.0, 1.0)
+                          : 0.0;
+                      final horas = totalSeg ~/ 3600;
+                      final mins = (totalSeg % 3600) ~/ 60;
+                      final segs = totalSeg % 60;
                       final cor = _parseCor(d['color'] as String?);
 
                       return Padding(
@@ -853,7 +1133,7 @@ class MateriasEntregasScreen extends StatelessWidget {
                                   ),
                                 ),
                                 Text(
-                                  '${horas}h ${mins.toString().padLeft(2, '0')}min',
+                                  '${horas}h ${mins.toString().padLeft(2, '0')}m ${segs.toString().padLeft(2, '0')}s',
                                   style: AppTypography.eyebrow(
                                       color: AppColors.textDark),
                                 ),
@@ -1287,10 +1567,10 @@ class MetricasConfigScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final study = context.watch<StudyProvider>();
-    final totalMinutos = study.totalMinutosHistorico > 0
-        ? study.totalMinutosHistorico
-        : study.disciplinas.fold<int>(
-            0, (soma, d) => soma + ((d['studied_minutes'] as int?) ?? 0));
+    final totalSeg = study.totalSegundosFocadosAoVivo;
+    final horas = totalSeg ~/ 3600;
+    final mins = (totalSeg % 3600) ~/ 60;
+    final segs = totalSeg % 60;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
@@ -1305,8 +1585,12 @@ class MetricasConfigScreen extends StatelessWidget {
             width: double.infinity,
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppColors.cardPetroleum,
-              borderRadius: BorderRadius.circular(22),
+              gradient: const LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [Color(0xFF1F352E), Color(0xFF14231E)],
+              ),
+              borderRadius: BorderRadius.circular(24),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1316,8 +1600,8 @@ class MetricasConfigScreen extends StatelessWidget {
                         AppTypography.eyebrow(color: AppColors.textMutedLight)),
                 const SizedBox(height: 6),
                 Text(
-                  '${totalMinutos ~/ 60}h ${(totalMinutos % 60).toString().padLeft(2, '0')}min',
-                  style: AppTypography.timerDigits().copyWith(fontSize: 34),
+                  '${horas}h ${mins.toString().padLeft(2, '0')}m ${segs.toString().padLeft(2, '0')}s',
+                  style: AppTypography.timerDigits().copyWith(fontSize: 30),
                 ),
                 const SizedBox(height: 6),
                 Text(

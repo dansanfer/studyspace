@@ -4,14 +4,18 @@ import 'package:just_audio/just_audio.dart';
 class MusicTrack {
   final String id;
   final String title;
-  final String artistBpm;
-  final String assetPath;
+  final String category;
+  final String? assetPath;
+  final String? streamUrl;
+  final bool isLiveStream;
 
   const MusicTrack({
     required this.id,
     required this.title,
-    required this.artistBpm,
-    required this.assetPath,
+    required this.category,
+    this.assetPath,
+    this.streamUrl,
+    this.isLiveStream = false,
   });
 }
 
@@ -24,32 +28,36 @@ class AudioMixerProvider extends ChangeNotifier {
     'vento': AudioPlayer(),
   };
 
-  final List<MusicTrack> playlist = const [
+  final List<MusicTrack> _basePlaylist = const [
     MusicTrack(
-      id: 'lofi-1',
-      title: 'Late Night Notes',
-      artistBpm: 'Lofi Beats · 84 BPM',
+      id: 'track-lofi-1',
+      title: 'Lofi 1',
+      category: 'Offline · Faixa 01',
       assetPath: 'assets/audio/lofi_1.mp3',
     ),
     MusicTrack(
-      id: 'lofi-2',
-      title: 'Midnight Study Session',
-      artistBpm: 'Chillhop · 80 BPM',
+      id: 'track-lofi-2',
+      title: 'Lofi 2',
+      category: 'Offline · Faixa 02',
       assetPath: 'assets/audio/lofi_2.mp3',
     ),
     MusicTrack(
-      id: 'piano-focus',
-      title: 'Quiet Library Piano',
-      artistBpm: 'Piano Foco · 68 BPM',
+      id: 'track-piano-focus',
+      title: 'Piano Focus',
+      category: 'Offline · Faixa 03',
       assetPath: 'assets/audio/piano_focus.mp3',
     ),
     MusicTrack(
-      id: 'ambient-synth',
-      title: 'Horizon Pulse',
-      artistBpm: 'Ambient Synth · 76 BPM',
+      id: 'track-ambient-synth',
+      title: 'Ambient Synth',
+      category: 'Offline · Faixa 04',
       assetPath: 'assets/audio/ambient_synth.mp3',
     ),
   ];
+
+  final List<MusicTrack> _customTracks = [];
+
+  List<MusicTrack> get playlist => [..._basePlaylist, ..._customTracks];
 
   final Map<String, String> _ambientAssets = const {
     'chuva': 'assets/audio/rain.mp3',
@@ -60,6 +68,7 @@ class AudioMixerProvider extends ChangeNotifier {
 
   int currentTrackIndex = 0;
   bool isMusicPlaying = false;
+  bool isSwitchingTrack = false;
   String? musicError;
 
   final Map<String, double> ambientVolumes = {
@@ -76,7 +85,19 @@ class AudioMixerProvider extends ChangeNotifier {
     'vento': null,
   };
 
-  MusicTrack get currentTrack => playlist[currentTrackIndex];
+  MusicTrack get currentTrack {
+    final list = playlist;
+    if (list.isEmpty) {
+      return const MusicTrack(
+        id: 'empty',
+        title: 'Lofi 1',
+        category: 'Offline',
+        assetPath: 'assets/audio/lofi_1.mp3',
+      );
+    }
+    final safeIndex = currentTrackIndex.clamp(0, list.length - 1);
+    return list[safeIndex];
+  }
 
   AudioMixerProvider() {
     _initAudio();
@@ -84,7 +105,7 @@ class AudioMixerProvider extends ChangeNotifier {
 
   Future<void> _initAudio() async {
     await _musicPlayer.setLoopMode(LoopMode.one);
-    await _loadTrackSource(currentTrackIndex, autoPlay: false);
+    await _loadTrackSource(0, autoPlay: false, forceReload: true);
 
     for (final entry in _ambientPlayers.entries) {
       final key = entry.key;
@@ -98,23 +119,82 @@ class AudioMixerProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadTrackSource(int index, {required bool autoPlay}) async {
+  Future<void> adicionarFaixaOuStream({
+    required String titulo,
+    required String fonte,
+    bool aoVivo = false,
+  }) async {
+    final limpo = fonte.trim();
+    if (limpo.isEmpty) return;
+
+    final track = MusicTrack(
+      id: 'custom-${DateTime.now().microsecondsSinceEpoch}',
+      title: titulo.trim().isEmpty ? 'Áudio Personalizado' : titulo.trim(),
+      category: aoVivo ? 'Rádio Lo-Fi ao Vivo' : 'Áudio Personalizado',
+      streamUrl: limpo,
+      isLiveStream: aoVivo,
+    );
+
+    _customTracks.add(track);
+    final novoIndex = playlist.length - 1;
+    notifyListeners();
+    await selectTrack(novoIndex, autoPlayWhenSelected: true);
+  }
+
+  Future<void> _loadTrackSource(
+    int index, {
+    required bool autoPlay,
+    bool forceReload = false,
+  }) async {
+    if (isSwitchingTrack) return;
+    final list = playlist;
+    if (index < 0 || index >= list.length) return;
+
+    isSwitchingTrack = true;
+    final previousIndex = currentTrackIndex;
     currentTrackIndex = index;
     musicError = null;
     notifyListeners();
 
-    final track = playlist[currentTrackIndex];
+    final track = list[currentTrackIndex];
+
     try {
-      await _musicPlayer.setAsset(track.assetPath);
+      if (forceReload || previousIndex != index || _musicPlayer.audioSource == null) {
+        await _musicPlayer.stop();
+        if (track.assetPath != null) {
+          await _musicPlayer.setAudioSource(
+            AudioSource.asset(
+              track.assetPath!,
+              tag: '${track.id}-${DateTime.now().microsecondsSinceEpoch}',
+            ),
+            preload: true,
+          );
+        } else if (track.streamUrl != null) {
+          await _musicPlayer.setAudioSource(
+            AudioSource.uri(
+              Uri.parse(track.streamUrl!),
+              tag: '${track.id}-${DateTime.now().microsecondsSinceEpoch}',
+            ),
+            preload: !track.isLiveStream,
+          );
+        }
+      }
+
       if (autoPlay) {
         await _musicPlayer.play();
         isMusicPlaying = true;
+      } else {
+        isMusicPlaying = false;
       }
     } catch (_) {
       isMusicPlaying = false;
-      musicError = 'Arquivo não encontrado em ${track.assetPath}';
+      musicError = track.isLiveStream
+          ? 'Stream indisponível ou bloqueada na rede'
+          : 'Não foi possível carregar o áudio';
+    } finally {
+      isSwitchingTrack = false;
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   Future<void> _prepareAmbientSource(
@@ -132,7 +212,14 @@ class AudioMixerProvider extends ChangeNotifier {
     }
 
     try {
-      await player.setAsset(assetPath);
+      await player.stop();
+      await player.setAudioSource(
+        AudioSource.asset(
+          assetPath,
+          tag: 'amb-$key-${DateTime.now().microsecondsSinceEpoch}',
+        ),
+        preload: true,
+      );
       if (playIfReady) {
         await player.play();
       }
@@ -142,6 +229,8 @@ class AudioMixerProvider extends ChangeNotifier {
   }
 
   Future<void> toggleMusic() async {
+    if (isSwitchingTrack) return;
+
     if (isMusicPlaying) {
       await _musicPlayer.pause();
       isMusicPlaying = false;
@@ -149,34 +238,47 @@ class AudioMixerProvider extends ChangeNotifier {
       return;
     }
 
-    if (_musicPlayer.audioSource == null) {
-      await _loadTrackSource(currentTrackIndex, autoPlay: true);
-      return;
-    }
-
     try {
-      await _musicPlayer.play();
-      isMusicPlaying = true;
-      musicError = null;
+      if (_musicPlayer.audioSource == null) {
+        await _loadTrackSource(
+          currentTrackIndex,
+          autoPlay: true,
+          forceReload: true,
+        );
+      } else {
+        await _musicPlayer.play();
+        isMusicPlaying = true;
+        musicError = null;
+        notifyListeners();
+      }
     } catch (_) {
-      await _loadTrackSource(currentTrackIndex, autoPlay: true);
+      await _loadTrackSource(
+        currentTrackIndex,
+        autoPlay: true,
+        forceReload: true,
+      );
     }
-    notifyListeners();
   }
 
-  Future<void> selectTrack(int index) async {
+  Future<void> selectTrack(int index, {bool autoPlayWhenSelected = true}) async {
     if (index < 0 || index >= playlist.length) return;
-    await _loadTrackSource(index, autoPlay: isMusicPlaying);
+    final shouldPlay = autoPlayWhenSelected ? true : isMusicPlaying;
+    await _loadTrackSource(index, autoPlay: shouldPlay, forceReload: true);
   }
 
   Future<void> nextTrack() async {
-    final next = (currentTrackIndex + 1) % playlist.length;
-    await selectTrack(next);
+    final len = playlist.length;
+    if (len == 0) return;
+    await selectTrack((currentTrackIndex + 1) % len, autoPlayWhenSelected: true);
   }
 
   Future<void> previousTrack() async {
-    final prev = (currentTrackIndex - 1 + playlist.length) % playlist.length;
-    await selectTrack(prev);
+    final len = playlist.length;
+    if (len == 0) return;
+    await selectTrack(
+      (currentTrackIndex - 1 + len) % len,
+      autoPlayWhenSelected: true,
+    );
   }
 
   Future<void> setAmbientVolume(String key, double value) async {

@@ -7,8 +7,8 @@ class StudyProvider extends ChangeNotifier {
   VoidCallback? _onUnauthorized;
 
   String? _boundUserId;
-  List<Map<String, dynamic>> disciplinas = [];
-  List<Map<String, dynamic>> tarefas = [];
+  List> disciplinas = [];
+  List> tarefas = [];
   int? disciplinaSelecionadaId;
   int totalMinutosHistorico = 0;
   bool carregandoDados = false;
@@ -18,6 +18,7 @@ class StudyProvider extends ChangeNotifier {
   int tempoTotalCiclo = 25 * 60;
   bool emExecucao = false;
   bool modoPausa = false;
+  bool modoUltraFoco = false;
   int ciclosConcluidosHoje = 0;
   Timer? _timer;
 
@@ -42,6 +43,7 @@ class StudyProvider extends ChangeNotifier {
     _timer?.cancel();
     emExecucao = false;
     modoPausa = false;
+    modoUltraFoco = false;
     ciclosConcluidosHoje = 0;
     disciplinaSelecionadaId = null;
     disciplinas = [];
@@ -50,6 +52,11 @@ class StudyProvider extends ChangeNotifier {
     ultimoErro = null;
     segundosRestantes = 25 * 60;
     tempoTotalCiclo = 25 * 60;
+    notifyListeners();
+  }
+
+  void alternarModoUltraFoco(bool ativo) {
+    modoUltraFoco = ativo;
     notifyListeners();
   }
 
@@ -72,6 +79,39 @@ class StudyProvider extends ChangeNotifier {
     final m = materiaAtual;
     if (m == null) return 5;
     return (m['break_minutes'] as int?) ?? 5;
+  }
+
+  /// Segundos decorridos no ciclo atual de foco (atualiza a cada segundo)
+  int get segundosDecorridosNoCiclo {
+    if (modoPausa) return 0;
+    final decorridos = tempoTotalCiclo - segundosRestantes;
+    return decorridos.clamp(0, tempoTotalCiclo);
+  }
+
+  /// Retorna os segundos totais estudados da disciplina, somando o tempo
+  /// já decorrido no segundo atual se ela estiver ativa no timer de foco.
+  int segundosTotaisDisciplina(Map<String, dynamic> disciplina) {
+    final baseMinutos = (disciplina['studied_minutes'] as int?) ?? 0;
+    final baseSegundos = baseMinutos * 60;
+
+    final atual = materiaAtual;
+    final ehAtiva = atual != null && atual['id'] == disciplina['id'];
+    if (ehAtiva && !modoPausa && segundosDecorridosNoCiclo > 0) {
+      return baseSegundos + segundosDecorridosNoCiclo;
+    }
+    return baseSegundos;
+  }
+
+  /// Tempo total focado (em segundos), atualizando a cada segundo durante o foco.
+  int get totalSegundosFocadosAoVivo {
+    final baseMinutos = totalMinutosHistorico > 0
+        ? totalMinutosHistorico
+        : disciplinas.fold<int>(
+            0, (soma, d) => soma + ((d['studied_minutes'] as int?) ?? 0));
+    final extra = (!modoPausa && segundosDecorridosNoCiclo > 0)
+        ? segundosDecorridosNoCiclo
+        : 0;
+    return (baseMinutos * 60) + extra;
   }
 
   double get progressoCircular {
