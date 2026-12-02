@@ -68,7 +68,7 @@ class AudioMixerProvider extends ChangeNotifier {
 
   int currentTrackIndex = 0;
   bool isMusicPlaying = false;
-  bool isSwitchingTrack = false;
+  int _switchToken = 0;
   String? musicError;
 
   final Map<String, double> ambientVolumes = {
@@ -104,18 +104,22 @@ class AudioMixerProvider extends ChangeNotifier {
   }
 
   Future<void> _initAudio() async {
-    await _musicPlayer.setLoopMode(LoopMode.one);
+    try {
+      await _musicPlayer.setLoopMode(LoopMode.one);
+    } catch (_) {}
     await _loadTrackSource(0, autoPlay: false, forceReload: true);
 
     for (final entry in _ambientPlayers.entries) {
       final key = entry.key;
       final player = entry.value;
-      await player.setLoopMode(LoopMode.one);
-      final vol = ambientVolumes[key] ?? 0.0;
-      await player.setVolume(vol);
-      if (vol > 0) {
-        await _prepareAmbientSource(key, playIfReady: false);
-      }
+      try {
+        await player.setLoopMode(LoopMode.one);
+        final vol = ambientVolumes[key] ?? 0.0;
+        await player.setVolume(vol);
+        if (vol > 0) {
+          await _prepareAmbientSource(key, playIfReady: false);
+        }
+      } catch (_) {}
     }
   }
 
@@ -146,12 +150,10 @@ class AudioMixerProvider extends ChangeNotifier {
     required bool autoPlay,
     bool forceReload = false,
   }) async {
-    if (isSwitchingTrack) return;
     final list = playlist;
     if (index < 0 || index >= list.length) return;
 
-    isSwitchingTrack = true;
-    final previousIndex = currentTrackIndex;
+    final token = ++_switchToken;
     currentTrackIndex = index;
     musicError = null;
     notifyListeners();
@@ -159,41 +161,55 @@ class AudioMixerProvider extends ChangeNotifier {
     final track = list[currentTrackIndex];
 
     try {
-      if (forceReload || previousIndex != index || _musicPlayer.audioSource == null) {
-        await _musicPlayer.stop();
+      if (forceReload || _musicPlayer.audioSource == null) {
+        try {
+          await _musicPlayer.stop().timeout(const Duration(seconds: 3));
+        } catch (_) {}
+
+        if (token != _switchToken) return;
+
         if (track.assetPath != null) {
-          await _musicPlayer.setAudioSource(
-            AudioSource.asset(
-              track.assetPath!,
-              tag: '${track.id}-${DateTime.now().microsecondsSinceEpoch}',
-            ),
-            preload: true,
-          );
+          await _musicPlayer
+              .setAudioSource(
+                AudioSource.asset(
+                  track.assetPath!,
+                  tag: '${track.id}-$token',
+                ),
+                preload: false,
+              )
+              .timeout(const Duration(seconds: 6));
         } else if (track.streamUrl != null) {
-          await _musicPlayer.setAudioSource(
-            AudioSource.uri(
-              Uri.parse(track.streamUrl!),
-              tag: '${track.id}-${DateTime.now().microsecondsSinceEpoch}',
-            ),
-            preload: !track.isLiveStream,
-          );
+          await _musicPlayer
+              .setAudioSource(
+                AudioSource.uri(
+                  Uri.parse(track.streamUrl!),
+                  tag: '${track.id}-$token',
+                ),
+                preload: !track.isLiveStream,
+              )
+              .timeout(const Duration(seconds: 8));
         }
       }
 
+      if (token != _switchToken) return;
+
       if (autoPlay) {
-        await _musicPlayer.play();
         isMusicPlaying = true;
+        notifyListeners();
+        await _musicPlayer.play();
       } else {
         isMusicPlaying = false;
       }
     } catch (_) {
+      if (token != _switchToken) return;
       isMusicPlaying = false;
       musicError = track.isLiveStream
           ? 'Stream indisponível ou bloqueada na rede'
-          : 'Não foi possível carregar o áudio';
+          : 'Erro ao carregar ${track.title}';
     } finally {
-      isSwitchingTrack = false;
-      notifyListeners();
+      if (token == _switchToken) {
+        notifyListeners();
+      }
     }
   }
 
@@ -212,14 +228,20 @@ class AudioMixerProvider extends ChangeNotifier {
     }
 
     try {
-      await player.stop();
-      await player.setAudioSource(
-        AudioSource.asset(
-          assetPath,
-          tag: 'amb-$key-${DateTime.now().microsecondsSinceEpoch}',
-        ),
-        preload: true,
-      );
+      try {
+        await player.stop().timeout(const Duration(seconds: 3));
+      } catch (_) {}
+
+      await player
+          .setAudioSource(
+            AudioSource.asset(
+              assetPath,
+              tag: 'amb-$key-${DateTime.now().microsecondsSinceEpoch}',
+            ),
+            preload: false,
+          )
+          .timeout(const Duration(seconds: 6));
+
       if (playIfReady) {
         await player.play();
       }
@@ -229,14 +251,20 @@ class AudioMixerProvider extends ChangeNotifier {
   }
 
   Future<void> toggleMusic() async {
-    if (isSwitchingTrack) return;
+    _switchToken++;
 
     if (isMusicPlaying) {
-      await _musicPlayer.pause();
       isMusicPlaying = false;
       notifyListeners();
+      try {
+        await _musicPlayer.pause().timeout(const Duration(seconds: 3));
+      } catch (_) {}
       return;
     }
+
+    isMusicPlaying = true;
+    musicError = null;
+    notifyListeners();
 
     try {
       if (_musicPlayer.audioSource == null) {
@@ -247,9 +275,6 @@ class AudioMixerProvider extends ChangeNotifier {
         );
       } else {
         await _musicPlayer.play();
-        isMusicPlaying = true;
-        musicError = null;
-        notifyListeners();
       }
     } catch (_) {
       await _loadTrackSource(
@@ -289,11 +314,15 @@ class AudioMixerProvider extends ChangeNotifier {
     final player = _ambientPlayers[key];
     if (player == null) return;
 
-    await player.setVolume(clamped);
+    try {
+      await player.setVolume(clamped);
+    } catch (_) {}
 
     if (clamped <= 0) {
       if (player.playing) {
-        await player.pause();
+        try {
+          await player.pause();
+        } catch (_) {}
       }
       return;
     }
@@ -311,12 +340,17 @@ class AudioMixerProvider extends ChangeNotifier {
   }
 
   Future<void> stopAll() async {
+    _switchToken++;
     isMusicPlaying = false;
-    await _musicPlayer.stop();
-    for (final player in _ambientPlayers.values) {
-      await player.stop();
-    }
     notifyListeners();
+    try {
+      await _musicPlayer.stop().timeout(const Duration(seconds: 3));
+    } catch (_) {}
+    for (final player in _ambientPlayers.values) {
+      try {
+        await player.stop().timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
   }
 
   @override
