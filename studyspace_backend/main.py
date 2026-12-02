@@ -36,13 +36,22 @@ allowed_origins_raw = os.getenv("ALLOWED_ORIGINS", "")
 allowed_origins = [
     o.strip() for o in allowed_origins_raw.split(",") if o.strip()
 ]
+
 if allowed_origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
+    )
+else:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
     )
 
 
@@ -292,7 +301,6 @@ def delete_subject(
             detail="Disciplina não encontrada.",
         )
 
-    # Desvincula tarefas e sessões antes de excluir a disciplina
     tasks = session.exec(
         select(Task).where(
             Task.user_id == current_user.id, Task.subject_id == subject_id
