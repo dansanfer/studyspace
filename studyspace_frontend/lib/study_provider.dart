@@ -81,15 +81,12 @@ class StudyProvider extends ChangeNotifier {
     return (m['break_minutes'] as int?) ?? 5;
   }
 
-  /// Segundos decorridos no ciclo atual de foco (atualiza a cada segundo)
   int get segundosDecorridosNoCiclo {
     if (modoPausa) return 0;
     final decorridos = tempoTotalCiclo - segundosRestantes;
     return decorridos.clamp(0, tempoTotalCiclo);
   }
 
-  /// Retorna os segundos totais estudados da disciplina, somando o tempo
-  /// já decorrido no segundo atual se ela estiver ativa no timer de foco.
   int segundosTotaisDisciplina(Map<String, dynamic> disciplina) {
     final baseMinutos = (disciplina['studied_minutes'] as int?) ?? 0;
     final baseSegundos = baseMinutos * 60;
@@ -102,7 +99,6 @@ class StudyProvider extends ChangeNotifier {
     return baseSegundos;
   }
 
-  /// Tempo total focado (em segundos), atualizando a cada segundo durante o foco.
   int get totalSegundosFocadosAoVivo {
     final baseMinutos = totalMinutosHistorico > 0
         ? totalMinutosHistorico
