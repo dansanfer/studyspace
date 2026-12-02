@@ -106,9 +106,19 @@ class SubjectUpdateRequest(BaseModel):
 
 class TaskCreateRequest(BaseModel):
     title: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=500)
     subject_id: Optional[int] = None
     subject_name: str = Field(default="Geral", min_length=1, max_length=100)
     due_label: str = Field(default="Hoje, 18:00", min_length=1, max_length=60)
+
+
+class TaskUpdateRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=500)
+    subject_id: Optional[int] = None
+    subject_name: str = Field(default="Geral", min_length=1, max_length=100)
+    due_label: str = Field(default="Hoje, 18:00", min_length=1, max_length=60)
+    completed: bool = False
 
 
 class TaskToggleRequest(BaseModel):
@@ -149,6 +159,7 @@ def _task_dict(task: Task) -> dict:
         "subject_id": task.subject_id,
         "subject_name": task.subject_name,
         "title": task.title,
+        "description": getattr(task, "description", "") or "",
         "due_label": task.due_label,
         "completed": task.completed,
     }
@@ -366,9 +377,50 @@ def create_task(
         subject_id=resolved_subject_id,
         subject_name=resolved_subject_name,
         title=payload.title.strip(),
+        description=payload.description.strip(),
         due_label=payload.due_label.strip(),
         completed=False,
     )
+    session.add(task)
+    session.commit()
+    session.refresh(task)
+    return _task_dict(task)
+
+
+@app.put("/tasks/{task_id}")
+def update_task(
+    task_id: int,
+    payload: TaskUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    task = session.get(Task, task_id)
+    if not task or task.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Entrega não encontrada.",
+        )
+
+    resolved_subject_id: Optional[int] = None
+    resolved_subject_name = payload.subject_name.strip()
+
+    if payload.subject_id is not None:
+        sub = session.get(Subject, payload.subject_id)
+        if not sub or sub.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Disciplina informada não encontrada.",
+            )
+        resolved_subject_id = sub.id
+        resolved_subject_name = sub.name
+
+    task.title = payload.title.strip()
+    if hasattr(task, "description"):
+        task.description = payload.description.strip()
+    task.subject_id = resolved_subject_id
+    task.subject_name = resolved_subject_name
+    task.due_label = payload.due_label.strip()
+    task.completed = payload.completed
     session.add(task)
     session.commit()
     session.refresh(task)
@@ -394,6 +446,23 @@ def toggle_task(
     session.commit()
     session.refresh(task)
     return _task_dict(task)
+
+
+@app.delete("/tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_task(
+    task_id: int,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    task = session.get(Task, task_id)
+    if not task or task.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Entrega não encontrada.",
+        )
+
+    session.delete(task)
+    session.commit()
 
 
 # ---------------- FOCUS SESSIONS & ACCOUNT RESET ----------------

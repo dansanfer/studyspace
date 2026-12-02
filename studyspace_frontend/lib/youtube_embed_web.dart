@@ -11,11 +11,14 @@ Widget buildYoutubeEmbed(String videoId) {
     _registeredViewTypes.add(viewType);
     ui_web.platformViewRegistry.registerViewFactory(viewType, (int viewId) {
       final iframe = web.HTMLIFrameElement()
-        ..src = 'https://www.youtube.com/embed/$videoId?autoplay=1&rel=0'
+        ..src =
+            'https://www.youtube.com/embed/$videoId?autoplay=1&rel=0&enablejsapi=1'
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
-        ..allow = 'autoplay; encrypted-media';
+        ..referrerPolicy = 'strict-origin-when-cross-origin'
+        ..allow =
+            'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share';
       return iframe;
     });
   }

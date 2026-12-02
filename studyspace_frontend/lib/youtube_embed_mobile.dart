@@ -10,7 +10,7 @@ class _MobileYoutubeWebView extends StatefulWidget {
 }
 
 class _MobileYoutubeWebViewState extends State<_MobileYoutubeWebView> {
-  late WebViewController _controller;
+  late final WebViewController _controller;
 
   @override
   void initState() {
@@ -23,7 +23,9 @@ class _MobileYoutubeWebViewState extends State<_MobileYoutubeWebView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.videoId != widget.videoId) {
       _controller.loadRequest(
-        Uri.parse('https://www.youtube.com/embed/${widget.videoId}?autoplay=1&rel=0'),
+        Uri.parse(
+          'https://www.youtube.com/embed/${widget.videoId}?autoplay=1&rel=0&playsinline=1',
+        ),
       );
     }
   }
@@ -33,7 +35,9 @@ class _MobileYoutubeWebViewState extends State<_MobileYoutubeWebView> {
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(Colors.black)
       ..loadRequest(
-        Uri.parse('https://www.youtube.com/embed/${widget.videoId}?autoplay=1&rel=0'),
+        Uri.parse(
+          'https://www.youtube.com/embed/${widget.videoId}?autoplay=1&rel=0&playsinline=1',
+        ),
       );
   }
 
