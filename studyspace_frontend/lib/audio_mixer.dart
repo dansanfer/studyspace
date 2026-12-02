@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -6,6 +10,8 @@ class MusicTrack {
   final String title;
   final String category;
   final String? assetPath;
+  final String? filePath;
+  final Uint8List? memoryBytes;
   final String? streamUrl;
   final bool isLiveStream;
 
@@ -14,9 +20,31 @@ class MusicTrack {
     required this.title,
     required this.category,
     this.assetPath,
+    this.filePath,
+    this.memoryBytes,
     this.streamUrl,
     this.isLiveStream = false,
   });
+}
+
+class _BytesAudioSource extends StreamAudioSource {
+  final Uint8List _buffer;
+  final String _contentType;
+
+  _BytesAudioSource(this._buffer, [this._contentType = 'audio/mpeg']);
+
+  @override
+  Future<StreamAudioResponse> request([int? start, int? end]) async {
+    final s = start ?? 0;
+    final e = end ?? _buffer.length;
+    return StreamAudioResponse(
+      sourceLength: _buffer.length,
+      contentLength: e - s,
+      offset: s,
+      stream: Stream.value(_buffer.sublist(s, e)),
+      contentType: _contentType,
+    );
+  }
 }
 
 class AudioMixerProvider extends ChangeNotifier {
@@ -56,6 +84,7 @@ class AudioMixerProvider extends ChangeNotifier {
   ];
 
   final List<MusicTrack> _customTracks = [];
+  StreamSubscription<PlayerState>? _playerStateSub;
 
   List<MusicTrack> get playlist => [..._basePlaylist, ..._customTracks];
 
@@ -68,6 +97,9 @@ class AudioMixerProvider extends ChangeNotifier {
 
   int currentTrackIndex = 0;
   bool isMusicPlaying = false;
+  bool isYoutubeRadioActive = false;
+  String youtubeUrl = '';
+  String? youtubeVideoId;
   int _switchToken = 0;
   String? musicError;
 
@@ -99,14 +131,43 @@ class AudioMixerProvider extends ChangeNotifier {
     return list[safeIndex];
   }
 
+  String? get youtubeThumbnailUrl {
+    final id = youtubeVideoId;
+    if (id == null || id.isEmpty) return null;
+    return 'https://img.youtube.com/vi/$id/hqdefault.jpg';
+  }
+
+  static String? extractYoutubeId(String rawUrl) {
+    final url = rawUrl.trim();
+    if (url.isEmpty) return null;
+    final patterns = [
+      RegExp(r'(?:youtube\.com/watch\?v=|youtube\.com/live/|youtube\.com/embed/)([A-Za-z0-9_-]{6,})'),
+      RegExp(r'youtu\.be/([A-Za-z0-9_-]{6,})'),
+    ];
+    for (final regex in patterns) {
+      final match = regex.firstMatch(url);
+      if (match != null && match.groupCount >= 1) {
+        return match.group(1);
+      }
+    }
+    return null;
+  }
+
   AudioMixerProvider() {
     _initAudio();
   }
 
   Future<void> _initAudio() async {
     try {
-      await _musicPlayer.setLoopMode(LoopMode.one);
+      await _musicPlayer.setLoopMode(LoopMode.off);
     } catch (_) {}
+
+    _playerStateSub = _musicPlayer.playerStateStream.listen((state) async {
+      if (state.processingState == ProcessingState.completed && !isYoutubeRadioActive) {
+        await nextTrack();
+      }
+    });
+
     await _loadTrackSource(0, autoPlay: false, forceReload: true);
 
     for (final entry in _ambientPlayers.entries) {
@@ -123,26 +184,58 @@ class AudioMixerProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> adicionarFaixaOuStream({
-    required String titulo,
-    required String fonte,
-    bool aoVivo = false,
-  }) async {
-    final limpo = fonte.trim();
-    if (limpo.isEmpty) return;
+  Future<void> importarMusicaDoAparelho() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.audio,
+        withData: kIsWeb,
+      );
+      if (result == null || result.files.isEmpty) return;
 
-    final track = MusicTrack(
-      id: 'custom-${DateTime.now().microsecondsSinceEpoch}',
-      title: titulo.trim().isEmpty ? 'Áudio Personalizado' : titulo.trim(),
-      category: aoVivo ? 'Rádio Lo-Fi ao Vivo' : 'Áudio Personalizado',
-      streamUrl: limpo,
-      isLiveStream: aoVivo,
-    );
+      final file = result.files.first;
+      final nomeLimpo = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
 
-    _customTracks.add(track);
-    final novoIndex = playlist.length - 1;
+      final track = MusicTrack(
+        id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+        title: nomeLimpo,
+        category: 'Arquivo do Aparelho',
+        filePath: kIsWeb ? null : file.path,
+        memoryBytes: file.bytes,
+      );
+
+      _customTracks.add(track);
+      final novoIndex = playlist.length - 1;
+      notifyListeners();
+      await selectTrack(novoIndex, autoPlayWhenSelected: true);
+    } catch (_) {
+      musicError = 'Não foi possível importar o arquivo de áudio.';
+      notifyListeners();
+    }
+  }
+
+  Future<void> ativarRadioYoutube(String url) async {
+    final limpa = url.trim();
+    if (limpa.isEmpty) return;
+
+    youtubeUrl = limpa;
+    youtubeVideoId = extractYoutubeId(limpa);
+    musicError = null;
+
+    if (isMusicPlaying) {
+      _switchToken++;
+      isMusicPlaying = false;
+      try {
+        await _musicPlayer.pause().timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
+
+    isYoutubeRadioActive = true;
     notifyListeners();
-    await selectTrack(novoIndex, autoPlayWhenSelected: true);
+  }
+
+  Future<void> desativarRadioYoutube() async {
+    isYoutubeRadioActive = false;
+    notifyListeners();
   }
 
   Future<void> _loadTrackSource(
@@ -152,6 +245,10 @@ class AudioMixerProvider extends ChangeNotifier {
   }) async {
     final list = playlist;
     if (index < 0 || index >= list.length) return;
+
+    if (autoPlay && isYoutubeRadioActive) {
+      isYoutubeRadioActive = false;
+    }
 
     final token = ++_switchToken;
     currentTrackIndex = index;
@@ -178,16 +275,23 @@ class AudioMixerProvider extends ChangeNotifier {
                 preload: false,
               )
               .timeout(const Duration(seconds: 6));
-        } else if (track.streamUrl != null) {
+        } else if (track.filePath != null) {
           await _musicPlayer
               .setAudioSource(
-                AudioSource.uri(
-                  Uri.parse(track.streamUrl!),
+                AudioSource.file(
+                  track.filePath!,
                   tag: '${track.id}-$token',
                 ),
-                preload: !track.isLiveStream,
+                preload: false,
               )
-              .timeout(const Duration(seconds: 8));
+              .timeout(const Duration(seconds: 6));
+        } else if (track.memoryBytes != null) {
+          await _musicPlayer
+              .setAudioSource(
+                _BytesAudioSource(track.memoryBytes!),
+                preload: false,
+              )
+              .timeout(const Duration(seconds: 6));
         }
       }
 
@@ -203,9 +307,7 @@ class AudioMixerProvider extends ChangeNotifier {
     } catch (_) {
       if (token != _switchToken) return;
       isMusicPlaying = false;
-      musicError = track.isLiveStream
-          ? 'Stream indisponível ou bloqueada na rede'
-          : 'Erro ao carregar ${track.title}';
+      musicError = 'Erro ao carregar ${track.title}';
     } finally {
       if (token == _switchToken) {
         notifyListeners();
@@ -262,6 +364,10 @@ class AudioMixerProvider extends ChangeNotifier {
       return;
     }
 
+    if (isYoutubeRadioActive) {
+      isYoutubeRadioActive = false;
+    }
+
     isMusicPlaying = true;
     musicError = null;
     notifyListeners();
@@ -286,29 +392,8 @@ class AudioMixerProvider extends ChangeNotifier {
   }
 
   Future<void> playMusicIfNeeded() async {
-    if (isMusicPlaying) return;
-    _switchToken++;
-    isMusicPlaying = true;
-    musicError = null;
-    notifyListeners();
-
-    try {
-      if (_musicPlayer.audioSource == null) {
-        await _loadTrackSource(
-          currentTrackIndex,
-          autoPlay: true,
-          forceReload: true,
-        );
-      } else {
-        await _musicPlayer.play();
-      }
-    } catch (_) {
-      await _loadTrackSource(
-        currentTrackIndex,
-        autoPlay: true,
-        forceReload: true,
-      );
-    }
+    if (isMusicPlaying || isYoutubeRadioActive) return;
+    await toggleMusic();
   }
 
   Future<void> selectTrack(int index, {bool autoPlayWhenSelected = true}) async {
@@ -368,6 +453,7 @@ class AudioMixerProvider extends ChangeNotifier {
   Future<void> stopAll() async {
     _switchToken++;
     isMusicPlaying = false;
+    isYoutubeRadioActive = false;
     notifyListeners();
     try {
       await _musicPlayer.stop().timeout(const Duration(seconds: 3));
@@ -381,6 +467,7 @@ class AudioMixerProvider extends ChangeNotifier {
 
   @override
   void dispose() {
+    _playerStateSub?.cancel();
     _musicPlayer.dispose();
     for (final player in _ambientPlayers.values) {
       player.dispose();

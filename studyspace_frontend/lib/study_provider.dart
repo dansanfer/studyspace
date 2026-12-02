@@ -332,6 +332,7 @@ class StudyProvider extends ChangeNotifier {
 
   Future<bool> adicionarTarefa({
     required String titulo,
+    String description = '',
     int? subjectId,
     required String disciplinaNome,
     required String prazo,
@@ -341,10 +342,60 @@ class StudyProvider extends ChangeNotifier {
     try {
       await api.post('/tasks', {
         'title': titulo,
+        'description': description,
         'subject_id': subjectId,
         'subject_name': disciplinaNome,
         'due_label': prazo,
       });
+      await carregarDados();
+      return true;
+    } on ApiUnauthorizedException {
+      _onUnauthorized?.call();
+      return false;
+    } catch (e) {
+      ultimoErro = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> editarTarefa({
+    required int id,
+    required String titulo,
+    required String description,
+    int? subjectId,
+    required String disciplinaNome,
+    required String prazo,
+    required bool completed,
+  }) async {
+    final api = _api;
+    if (api == null || !api.hasToken) return false;
+    try {
+      await api.put('/tasks/$id', {
+        'title': titulo,
+        'description': description,
+        'subject_id': subjectId,
+        'subject_name': disciplinaNome,
+        'due_label': prazo,
+        'completed': completed,
+      });
+      await carregarDados();
+      return true;
+    } on ApiUnauthorizedException {
+      _onUnauthorized?.call();
+      return false;
+    } catch (e) {
+      ultimoErro = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> excluirTarefa(int id) async {
+    final api = _api;
+    if (api == null || !api.hasToken) return false;
+    try {
+      await api.delete('/tasks/$id');
       await carregarDados();
       return true;
     } on ApiUnauthorizedException {

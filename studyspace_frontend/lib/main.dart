@@ -8,6 +8,7 @@ import 'auth_provider.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
 import 'study_provider.dart';
+import 'youtube_embed.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -271,7 +272,7 @@ class FocoScreen extends StatelessWidget {
                       SnackBar(
                         content: Text(
                           ativar
-                              ? 'Modo Ultra Foco ativo: barra oculta e sons pausados. Ative o Não Perturbe/Avião no sistema se desejar.'
+                              ? 'Modo Ultra Foco ativo: barra oculta e sons pausados.'
                               : 'Modo Ultra Foco desativado.',
                         ),
                       ),
@@ -586,7 +587,7 @@ class FocoScreen extends StatelessWidget {
 }
 
 // ============================================================================
-// TELA 02: RÁDIO DE FOCO, SONS DE AMBIENTE & INTEGRAÇÕES
+// TELA 02: RÁDIO DE FOCO (PLAYLIST OFFLINE + RÁDIO YOUTUBE SEPARADA + MIX)
 // ============================================================================
 class AmbienteSonoroScreen extends StatelessWidget {
   const AmbienteSonoroScreen({super.key});
@@ -601,29 +602,12 @@ class AmbienteSonoroScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('RÁDIO DE FOCO', style: AppTypography.eyebrow()),
-                  const SizedBox(height: 4),
-                  Text('Seu ambiente sonoro.', style: AppTypography.serifTitle()),
-                ],
-              ),
-              IconButton(
-                onPressed: () => _modalAdicionarFonte(context, audio),
-                style: IconButton.styleFrom(
-                  backgroundColor: AppColors.cardCream,
-                ),
-                tooltip: 'Adicionar rádio ao vivo ou áudio',
-                icon: const Icon(Icons.add_link_rounded,
-                    color: AppColors.textDark, size: 20),
-              ),
-            ],
-          ),
+          Text('RÁDIO DE FOCO', style: AppTypography.eyebrow()),
+          const SizedBox(height: 4),
+          Text('Seu ambiente sonoro.', style: AppTypography.serifTitle()),
           const SizedBox(height: 16),
+
+          // BLOCO 1: PLAYLIST OFFLINE (EXCLUSÃO MÚTUA COM RÁDIO YOUTUBE)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -650,16 +634,11 @@ class AmbienteSonoroScreen extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            track.isLiveStream
-                                ? Icons.cell_tower_rounded
-                                : Icons.music_note_rounded,
-                            color: AppColors.terracotta,
-                            size: 18,
-                          ),
+                          const Icon(Icons.music_note_rounded,
+                              color: AppColors.terracotta, size: 18),
                           const SizedBox(height: 2),
                           Text(
-                            track.isLiveStream ? 'AO VIVO' : 'PLAYLIST',
+                            'OFFLINE',
                             style: AppTypography.eyebrow(
                                     color: AppColors.textLight)
                                 .copyWith(fontSize: 8),
@@ -676,7 +655,9 @@ class AmbienteSonoroScreen extends StatelessWidget {
                             audio.musicError ??
                                 (audio.isMusicPlaying
                                     ? 'TOCANDO AGORA'
-                                    : 'SELECIONADA'),
+                                    : (audio.isYoutubeRadioActive
+                                        ? 'PAUSADA (YOUTUBE ATIVO)'
+                                        : 'SELECIONADA')),
                             style: AppTypography.eyebrow(
                                     color: audio.musicError != null
                                         ? AppColors.dangerRed
@@ -732,16 +713,16 @@ class AmbienteSonoroScreen extends StatelessWidget {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Playlist individual',
+                      'Músicas armazenadas',
                       style: AppTypography.body(
                           size: 11,
                           weight: FontWeight.w600,
                           color: AppColors.textEyebrow),
                     ),
                     GestureDetector(
-                      onTap: () => _modalAdicionarFonte(context, audio),
+                      onTap: audio.importarMusicaDoAparelho,
                       child: Text(
-                        '+ Rádio ao vivo / Áudio',
+                        '+ Importar do celular',
                         style: AppTypography.body(
                           size: 11,
                           weight: FontWeight.w700,
@@ -757,7 +738,8 @@ class AmbienteSonoroScreen extends StatelessWidget {
                   runSpacing: 8,
                   children: List.generate(audio.playlist.length, (idx) {
                     final item = audio.playlist[idx];
-                    final selected = idx == audio.currentTrackIndex;
+                    final selected = !audio.isYoutubeRadioActive &&
+                        idx == audio.currentTrackIndex;
                     return GestureDetector(
                       onTap: () => audio.selectTrack(idx),
                       child: Container(
@@ -786,6 +768,146 @@ class AmbienteSonoroScreen extends StatelessWidget {
               ],
             ),
           ),
+
+          const SizedBox(height: 16),
+
+          // BLOCO 2: RÁDIO YOUTUBE AO VIVO (EMBED REAL + THUMBNAIL + EXCLUSÃO MÚTUA)
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.cardCream,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(
+                color: audio.isYoutubeRadioActive
+                    ? AppColors.terracotta
+                    : Colors.black.withValues(alpha: 0.06),
+                width: audio.isYoutubeRadioActive ? 1.5 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        const Icon(Icons.smart_display_rounded,
+                            color: Color(0xFFFF0033), size: 20),
+                        const SizedBox(width: 8),
+                        Text('Rádio YouTube ao Vivo',
+                            style: AppTypography.serifTitle(size: 17)),
+                      ],
+                    ),
+                    if (audio.isYoutubeRadioActive)
+                      TextButton(
+                        onPressed: audio.desativarRadioYoutube,
+                        child: Text(
+                          'Desativar',
+                          style: AppTypography.body(
+                            size: 11,
+                            weight: FontWeight.w700,
+                            color: AppColors.dangerRed,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (audio.isYoutubeRadioActive && audio.youtubeVideoId != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: YoutubeEmbedPlayer(videoId: audio.youtubeVideoId!),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Rádio YouTube ativa — músicas offline pausadas automaticamente.',
+                    style: AppTypography.body(
+                      size: 11,
+                      weight: FontWeight.w600,
+                      color: AppColors.terracottaDeep,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ] else if (audio.youtubeThumbnailUrl != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Stack(
+                      alignment: Alignment.bottomLeft,
+                      children: [
+                        Image.network(
+                          audio.youtubeThumbnailUrl!,
+                          height: 140,
+                          width: double.infinity,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Container(
+                            height: 110,
+                            color: AppColors.bgPaper,
+                            alignment: Alignment.center,
+                            child: const Text('Thumbnail indisponível'),
+                          ),
+                        ),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 8),
+                          color: Colors.black.withValues(alpha: 0.65),
+                          child: Text(
+                            'Thumbnail carregada · Toque em "Ativar" para ouvir',
+                            style: AppTypography.body(
+                              size: 11,
+                              weight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                ],
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            _modalConfigurarYoutube(context, audio),
+                        icon: const Icon(Icons.link_rounded, size: 17),
+                        label: Text(
+                          audio.youtubeUrl.isEmpty
+                              ? 'Colar link da live / vídeo'
+                              : 'Trocar link do YouTube',
+                          style: AppTypography.body(
+                              size: 12, weight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                    if (audio.youtubeUrl.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: audio.isYoutubeRadioActive
+                              ? AppColors.dangerRed
+                              : AppColors.cardPetroleum,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: () {
+                          if (audio.isYoutubeRadioActive) {
+                            audio.desativarRadioYoutube();
+                          } else {
+                            audio.ativarRadioYoutube(audio.youtubeUrl);
+                          }
+                        },
+                        child: Text(
+                            audio.isYoutubeRadioActive ? 'Parar' : 'Ativar'),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
+
           const SizedBox(height: 14),
           Row(
             children: [
@@ -812,6 +934,7 @@ class AmbienteSonoroScreen extends StatelessWidget {
               ),
             ],
           ),
+
           const SizedBox(height: 22),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -856,6 +979,55 @@ class AmbienteSonoroScreen extends StatelessWidget {
             onChanged: (v) => audio.setAmbientVolume('vento', v),
           ),
         ],
+      ),
+    );
+  }
+
+  void _modalConfigurarYoutube(
+      BuildContext context, AudioMixerProvider audio) {
+    final urlCtrl = TextEditingController(text: audio.youtubeUrl);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cardCream,
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+            20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Link da Live / Vídeo do YouTube',
+                style: AppTypography.serifTitle(size: 19)),
+            const SizedBox(height: 12),
+            TextField(
+              controller: urlCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Cole o URL do YouTube (ex: youtube.com/watch?v=...)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.cardPetroleum,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () async {
+                  if (urlCtrl.text.trim().isEmpty) return;
+                  await audio.ativarRadioYoutube(urlCtrl.text);
+                  if (ctx.mounted) Navigator.pop(ctx);
+                },
+                child: const Text('Salvar e Ativar Rádio YouTube'),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -921,79 +1093,6 @@ class AmbienteSonoroScreen extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  void _modalAdicionarFonte(BuildContext context, AudioMixerProvider audio) {
-    final nomeCtrl = TextEditingController(text: 'Lofi Live Stream');
-    final urlCtrl = TextEditingController();
-    bool aoVivo = true;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: AppColors.cardCream,
-      shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-              20, 20, 20, MediaQuery.of(ctx).viewInsets.bottom + 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Rádio Lo-Fi ao Vivo ou Áudio',
-                  style: AppTypography.serifTitle(size: 19)),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nomeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Nome da rádio ou faixa',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: urlCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'URL do stream (.mp3 / .aac / stream) ou áudio',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text('Marcar como transmissão ao vivo',
-                    style:
-                        AppTypography.body(size: 12, weight: FontWeight.w700)),
-                value: aoVivo,
-                onChanged: (v) => setModalState(() => aoVivo = v),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.cardPetroleum,
-                    foregroundColor: Colors.white,
-                  ),
-                  onPressed: () async {
-                    if (urlCtrl.text.trim().isEmpty) return;
-                    await audio.adicionarFaixaOuStream(
-                      titulo: nomeCtrl.text,
-                      fonte: urlCtrl.text,
-                      aoVivo: aoVivo,
-                    );
-                    if (ctx.mounted) Navigator.pop(ctx);
-                  },
-                  child: const Text('Adicionar e Tocar'),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );
@@ -1071,7 +1170,7 @@ class AmbienteSonoroScreen extends StatelessWidget {
 }
 
 // ============================================================================
-// TELA 03: SUAS MATÉRIAS & ENTREGAS (ATUALIZAÇÃO A CADA SEGUNDO)
+// TELA 03: SUAS MATÉRIAS & ENTREGAS (DESCRIÇÃO, EDITAR E EXCLUIR)
 // ============================================================================
 class MateriasEntregasScreen extends StatelessWidget {
   const MateriasEntregasScreen({super.key});
@@ -1200,7 +1299,7 @@ class MateriasEntregasScreen extends StatelessWidget {
               Text('Próximas entregas',
                   style: AppTypography.serifTitle(size: 19)),
               GestureDetector(
-                onTap: () => _modalNovaTarefa(context, study),
+                onTap: () => _modalTarefa(context, study, null),
                 child: Container(
                   width: 30,
                   height: 30,
@@ -1222,6 +1321,7 @@ class MateriasEntregasScreen extends StatelessWidget {
             ),
           ...study.tarefas.map((t) {
             final concluida = (t['completed'] as bool?) ?? false;
+            final desc = (t['description'] as String?) ?? '';
             return Container(
               margin: const EdgeInsets.only(bottom: 10),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -1230,29 +1330,33 @@ class MateriasEntregasScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  GestureDetector(
-                    onTap: () =>
-                        study.marcarTarefa(t['id'] as int, !concluida),
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: BoxDecoration(
-                        color: concluida
-                            ? const Color(0xFF6D9482)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: GestureDetector(
+                      onTap: () =>
+                          study.marcarTarefa(t['id'] as int, !concluida),
+                      child: Container(
+                        width: 22,
+                        height: 22,
+                        decoration: BoxDecoration(
                           color: concluida
                               ? const Color(0xFF6D9482)
-                              : AppColors.textEyebrow,
-                          width: 1.5,
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: concluida
+                                ? const Color(0xFF6D9482)
+                                : AppColors.textEyebrow,
+                            width: 1.5,
+                          ),
                         ),
+                        child: concluida
+                            ? const Icon(Icons.check,
+                                size: 14, color: Colors.white)
+                            : null,
                       ),
-                      child: concluida
-                          ? const Icon(Icons.check,
-                              size: 14, color: Colors.white)
-                          : null,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1273,6 +1377,15 @@ class MateriasEntregasScreen extends StatelessWidget {
                                   ? TextDecoration.lineThrough
                                   : null),
                         ),
+                        if (desc.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            desc,
+                            style: AppTypography.body(
+                                size: 11, color: AppColors.textDark),
+                          ),
+                        ],
+                        const SizedBox(height: 2),
                         Text(
                           t['subject_name'],
                           style: AppTypography.body(
@@ -1281,21 +1394,49 @@ class MateriasEntregasScreen extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE8A171).withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      t['due_label'],
-                      style: AppTypography.body(
-                        size: 10,
-                        weight: FontWeight.w700,
-                        color: AppColors.terracottaDeep,
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color:
+                              const Color(0xFFE8A171).withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          t['due_label'],
+                          style: AppTypography.body(
+                            size: 10,
+                            weight: FontWeight.w700,
+                            color: AppColors.terracottaDeep,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 4),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _modalTarefa(context, study, t),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.edit_outlined,
+                                  size: 16, color: AppColors.textEyebrow),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => study.excluirTarefa(t['id'] as int),
+                            child: const Padding(
+                              padding: EdgeInsets.all(4),
+                              child: Icon(Icons.delete_outline_rounded,
+                                  size: 16, color: AppColors.dangerRed),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1492,15 +1633,26 @@ class MateriasEntregasScreen extends StatelessWidget {
     );
   }
 
-  void _modalNovaTarefa(BuildContext context, StudyProvider study) {
-    final tituloCtrl = TextEditingController();
-    final prazoCtrl = TextEditingController(text: 'Hoje, 18:00');
-    int? subjectId = study.disciplinas.isNotEmpty
-        ? (study.disciplinas.first['id'] as int)
-        : null;
-    String matSelecionada = study.disciplinas.isNotEmpty
-        ? (study.disciplinas.first['name'] as String)
-        : 'Geral';
+  void _modalTarefa(
+    BuildContext context,
+    StudyProvider study,
+    Map<String, dynamic>? existente,
+  ) {
+    final isEdit = existente != null;
+    final tituloCtrl = TextEditingController(text: existente?['title'] ?? '');
+    final descCtrl =
+        TextEditingController(text: existente?['description'] ?? '');
+    final prazoCtrl =
+        TextEditingController(text: existente?['due_label'] ?? 'Hoje, 18:00');
+    int? subjectId = existente?['subject_id'] as int? ??
+        (study.disciplinas.isNotEmpty
+            ? (study.disciplinas.first['id'] as int)
+            : null);
+    String matSelecionada = existente?['subject_name'] as String? ??
+        (study.disciplinas.isNotEmpty
+            ? (study.disciplinas.first['name'] as String)
+            : 'Geral');
+    bool completed = (existente?['completed'] as bool?) ?? false;
 
     showModalBottomSheet(
       context: context,
@@ -1516,12 +1668,21 @@ class MateriasEntregasScreen extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Nova Entrega', style: AppTypography.serifTitle(size: 20)),
+              Text(isEdit ? 'Editar Entrega' : 'Nova Entrega',
+                  style: AppTypography.serifTitle(size: 20)),
               const SizedBox(height: 14),
               TextField(
                 controller: tituloCtrl,
                 decoration: const InputDecoration(
-                    labelText: 'Título da entrega (ex: Lista de integrais)',
+                    labelText: 'Título da entrega',
+                    border: OutlineInputBorder()),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: descCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    labelText: 'Descrição (opcional)',
                     border: OutlineInputBorder()),
               ),
               const SizedBox(height: 12),
@@ -1560,25 +1721,55 @@ class MateriasEntregasScreen extends StatelessWidget {
                     border: OutlineInputBorder()),
               ),
               const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.cardPetroleum,
-                      foregroundColor: Colors.white),
-                  onPressed: () async {
-                    if (tituloCtrl.text.trim().isNotEmpty) {
-                      await study.adicionarTarefa(
-                        titulo: tituloCtrl.text.trim(),
-                        subjectId: subjectId,
-                        disciplinaNome: matSelecionada,
-                        prazo: prazoCtrl.text.trim(),
-                      );
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    }
-                  },
-                  child: const Text('Adicionar Entrega'),
-                ),
+              Row(
+                children: [
+                  if (isEdit) ...[
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.dangerRed,
+                        side: const BorderSide(color: AppColors.dangerRed),
+                      ),
+                      onPressed: () async {
+                        await study.excluirTarefa(existente['id'] as int);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: const Text('Excluir'),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.cardPetroleum,
+                          foregroundColor: Colors.white),
+                      onPressed: () async {
+                        if (tituloCtrl.text.trim().isEmpty) return;
+                        if (isEdit) {
+                          await study.editarTarefa(
+                            id: existente['id'] as int,
+                            titulo: tituloCtrl.text.trim(),
+                            description: descCtrl.text.trim(),
+                            subjectId: subjectId,
+                            disciplinaNome: matSelecionada,
+                            prazo: prazoCtrl.text.trim(),
+                            completed: completed,
+                          );
+                        } else {
+                          await study.adicionarTarefa(
+                            titulo: tituloCtrl.text.trim(),
+                            description: descCtrl.text.trim(),
+                            subjectId: subjectId,
+                            disciplinaNome: matSelecionada,
+                            prazo: prazoCtrl.text.trim(),
+                          );
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      child: Text(
+                          isEdit ? 'Salvar Alterações' : 'Adicionar Entrega'),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
