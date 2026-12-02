@@ -87,6 +87,11 @@ class ProfileUpdateRequest(BaseModel):
     daily_goal_minutes: int = Field(ge=15, le=720)
 
 
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
 class SubjectCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     color: str = Field(default="terracotta", pattern="^(terracotta|sage|lilac)$")
@@ -237,6 +242,24 @@ def update_profile(
     session.commit()
     session.refresh(current_user)
     return _user_dict(current_user)
+
+
+@app.put("/profile/password")
+def change_password(
+    payload: PasswordChangeRequest,
+    current_user: User = Depends(get_current_user),
+    session: Session = Depends(get_session),
+):
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Senha atual incorreta.",
+        )
+
+    current_user.password_hash = hash_password(payload.new_password)
+    session.add(current_user)
+    session.commit()
+    return {"message": "Senha atualizada com sucesso."}
 
 
 # ---------------- SUBJECTS ----------------

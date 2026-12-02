@@ -7,6 +7,7 @@ import 'audio_mixer.dart';
 import 'auth_provider.dart';
 import 'login_screen.dart';
 import 'profile_screen.dart';
+import 'splash_space_screen.dart';
 import 'study_provider.dart';
 import 'youtube_embed.dart';
 
@@ -99,14 +100,37 @@ class StudySpaceApp extends StatelessWidget {
       onGenerateRoute: (_) {
         return MaterialPageRoute(
           settings: const RouteSettings(name: '/'),
-          builder: (_) => const AuthGate(),
+          builder: (_) => const _EntryWithSplash(),
         );
       },
       builder: (context, child) {
         return _wrapMobileFrame(context, child ?? const SizedBox.shrink());
       },
-      home: const AuthGate(),
+      home: const _EntryWithSplash(),
     );
+  }
+}
+
+class _EntryWithSplash extends StatefulWidget {
+  const _EntryWithSplash();
+
+  @override
+  State<_EntryWithSplash> createState() => _EntryWithSplashState();
+}
+
+class _EntryWithSplashState extends State<_EntryWithSplash> {
+  bool _done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_done) {
+      return StudySpaceSplashScreen(
+        onFinished: () {
+          if (mounted) setState(() => _done = true);
+        },
+      );
+    }
+    return const AuthGate();
   }
 }
 
@@ -233,7 +257,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
 }
 
 // ============================================================================
-// TELA 01: ESPAÇO DE FOCO (TIMER + MODO ULTRA FOCO / NÃO PERTURBE)
+// TELA 01: ESPAÇO DE FOCO (TIMER + MODO ULTRA FOCO + ENTREGAS ABAIXO)
 // ============================================================================
 class FocoScreen extends StatelessWidget {
   const FocoScreen({super.key});
@@ -243,6 +267,9 @@ class FocoScreen extends StatelessWidget {
     final study = context.watch<StudyProvider>();
     final audio = context.read<AudioMixerProvider>();
     final materiaAtual = study.materiaAtual;
+    final pendentes = study.tarefas
+        .where((t) => !((t['completed'] as bool?) ?? false))
+        .toList();
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 24),
@@ -492,6 +519,82 @@ class FocoScreen extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 20),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('Entregas & Matérias',
+                  style: AppTypography.serifTitle(size: 18)),
+              Text(
+                '${pendentes.length} pendentes · ${study.disciplinas.length} matérias',
+                style: AppTypography.body(
+                    size: 11, color: AppColors.textEyebrow),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (pendentes.isEmpty && study.disciplinas.isEmpty)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.cardCream,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Text(
+                'Cadastre matérias ou entregas na aba Matérias para acompanhar por aqui.',
+                style:
+                    AppTypography.body(size: 12, color: AppColors.textEyebrow),
+              ),
+            )
+          else ...[
+            ...pendentes.take(3).map(
+                  (t) => Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: AppColors.cardCream,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () =>
+                              study.marcarTarefa(t['id'] as int, true),
+                          child: Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                  color: AppColors.textEyebrow, width: 1.5),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                t['title'],
+                                style: AppTypography.body(
+                                    size: 12, weight: FontWeight.w700),
+                              ),
+                              Text(
+                                '${t['subject_name']} · ${t['due_label']}',
+                                style: AppTypography.body(
+                                    size: 10, color: AppColors.textEyebrow),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
         ],
       ),
     );
@@ -607,7 +710,6 @@ class AmbienteSonoroScreen extends StatelessWidget {
           Text('Seu ambiente sonoro.', style: AppTypography.serifTitle()),
           const SizedBox(height: 16),
 
-          // BLOCO 1: PLAYLIST OFFLINE (EXCLUSÃO MÚTUA COM RÁDIO YOUTUBE)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -771,7 +873,6 @@ class AmbienteSonoroScreen extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // BLOCO 2: RÁDIO YOUTUBE AO VIVO (EMBED REAL + THUMBNAIL + EXCLUSÃO MÚTUA)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -814,7 +915,8 @@ class AmbienteSonoroScreen extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 8),
-                if (audio.isYoutubeRadioActive && audio.youtubeVideoId != null) ...[
+                if (audio.isYoutubeRadioActive &&
+                    audio.youtubeVideoId != null) ...[
                   ClipRRect(
                     borderRadius: BorderRadius.circular(14),
                     child: YoutubeEmbedPlayer(videoId: audio.youtubeVideoId!),

@@ -41,9 +41,7 @@ class AuthProvider extends ChangeNotifier {
         }
       } on ApiUnauthorizedException {
         await logout();
-      } catch (_) {
-        // Sem conexão momentânea: mantém sessão em memória/storage até próxima ação
-      }
+      } catch (_) {}
     }
 
     isLoading = false;
@@ -161,6 +159,30 @@ class AuthProvider extends ChangeNotifier {
         user: UserProfile.fromJson(updatedRaw),
       );
       await _storage.saveSession(_session!);
+      notifyListeners();
+      return true;
+    } on ApiUnauthorizedException {
+      await logout();
+      return false;
+    } catch (e) {
+      errorMessage = e.toString().replaceFirst('Exception: ', '');
+      notifyListeners();
+      return false;
+    }
+  }
+
+  Future<bool> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    errorMessage = null;
+    notifyListeners();
+
+    try {
+      await apiClient.put('/profile/password', {
+        'current_password': currentPassword,
+        'new_password': newPassword,
+      });
       notifyListeners();
       return true;
     } on ApiUnauthorizedException {

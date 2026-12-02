@@ -14,10 +14,14 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _passFormKey = GlobalKey<FormState>();
   late TextEditingController _nameCtrl;
   late TextEditingController _courseCtrl;
   late TextEditingController _goalCtrl;
+  late TextEditingController _currentPassCtrl;
+  late TextEditingController _newPassCtrl;
   bool _saving = false;
+  bool _savingPass = false;
 
   @override
   void initState() {
@@ -27,6 +31,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _courseCtrl = TextEditingController(text: user?.course ?? '');
     _goalCtrl =
         TextEditingController(text: (user?.dailyGoalMinutes ?? 120).toString());
+    _currentPassCtrl = TextEditingController();
+    _newPassCtrl = TextEditingController();
   }
 
   @override
@@ -34,6 +40,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _nameCtrl.dispose();
     _courseCtrl.dispose();
     _goalCtrl.dispose();
+    _currentPassCtrl.dispose();
+    _newPassCtrl.dispose();
     super.dispose();
   }
 
@@ -55,6 +63,34 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ? 'Perfil atualizado com sucesso!'
               : (context.read<AuthProvider>().errorMessage ??
                   'Não foi possível salvar o perfil.'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _savePassword() async {
+    if (!_passFormKey.currentState!.validate()) return;
+
+    setState(() => _savingPass = true);
+    final auth = context.read<AuthProvider>();
+    final ok = await auth.changePassword(
+      currentPassword: _currentPassCtrl.text,
+      newPassword: _newPassCtrl.text,
+    );
+    if (!mounted) return;
+    setState(() => _savingPass = false);
+
+    if (ok) {
+      _currentPassCtrl.clear();
+      _newPassCtrl.clear();
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Senha atualizada no banco com sucesso!'
+              : (auth.errorMessage ?? 'Não foi possível alterar a senha.'),
         ),
       ),
     );
@@ -174,6 +210,66 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ),
                       onPressed: _saving ? null : _save,
                       child: Text(_saving ? 'Salvando...' : 'Salvar Perfil'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: AppColors.cardCream,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: Colors.black.withValues(alpha: 0.05)),
+            ),
+            child: Form(
+              key: _passFormKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Alterar senha',
+                      style: AppTypography.serifTitle(size: 17)),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _currentPassCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Senha atual',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.isEmpty)
+                        ? 'Informe sua senha atual'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _newPassCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Nova senha (mínimo 8 caracteres)',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: (v) => (v == null || v.length < 8)
+                        ? 'A nova senha deve ter ao menos 8 caracteres'
+                        : null,
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.cardPetroleum,
+                        foregroundColor: AppColors.textLight,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _savingPass ? null : _savePassword,
+                      child:
+                          Text(_savingPass ? 'Atualizando...' : 'Salvar Senha'),
                     ),
                   ),
                 ],
