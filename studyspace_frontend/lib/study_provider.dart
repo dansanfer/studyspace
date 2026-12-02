@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api_client.dart';
 
@@ -7,8 +7,8 @@ class StudyProvider extends ChangeNotifier {
   VoidCallback? _onUnauthorized;
 
   String? _boundUserId;
-  List> disciplinas = [];
-  List> tarefas = [];
+  List<Map<String, dynamic>> disciplinas = [];
+  List<Map<String, dynamic>> tarefas = [];
   int? disciplinaSelecionadaId;
   int totalMinutosHistorico = 0;
   int _segundosFocadosSessao = 0;
