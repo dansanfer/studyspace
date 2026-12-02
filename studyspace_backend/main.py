@@ -25,11 +25,14 @@ async def lifespan(_: FastAPI):
     yield
 
 
+_docs_enabled = os.getenv("ENABLE_DOCS", "false").lower() == "true"
+
 app = FastAPI(
     title="StudySpace API",
     lifespan=lifespan,
-    docs_url="/docs" if os.getenv("ENABLE_DOCS", "false").lower() == "true" else None,
+    docs_url="/docs" if _docs_enabled else None,
     redoc_url=None,
+    openapi_url="/openapi.json" if _docs_enabled else None,
 )
 
 allowed_origins_raw = os.getenv("ALLOWED_ORIGINS", "")
