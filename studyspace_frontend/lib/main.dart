@@ -455,7 +455,15 @@ class FocoScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 20),
                     GestureDetector(
-                      onTap: study.iniciarOuPausarTimer,
+                      onTap: () {
+                        final vaiIniciar = !study.emExecucao;
+                        study.iniciarOuPausarTimer();
+                        if (vaiIniciar && !study.modoPausa) {
+                          context
+                              .read<AudioMixerProvider>()
+                              .playMusicIfNeeded();
+                        }
+                      },
                       child: Container(
                         width: 66,
                         height: 66,
@@ -785,12 +793,10 @@ class AmbienteSonoroScreen extends StatelessWidget {
                 child: _buildMusicServiceBadge(
                   context: context,
                   titulo: 'Spotify',
-                  subtitulo: 'Abrir app / foco',
+                  subtitulo: 'Abrir Spotify',
                   icone: Icons.graphic_eq_rounded,
                   corDestaque: const Color(0xFF1DB954),
-                  appUri: Uri.parse('spotify:search:lofi%20study'),
-                  webUri:
-                      Uri.parse('https://open.spotify.com/search/lofi%20study'),
+                  webUri: Uri.parse('https://open.spotify.com'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -798,10 +804,9 @@ class AmbienteSonoroScreen extends StatelessWidget {
                 child: _buildMusicServiceBadge(
                   context: context,
                   titulo: 'Apple Music',
-                  subtitulo: 'Abrir app / foco',
+                  subtitulo: 'Abrir Apple Music',
                   icone: Icons.library_music_rounded,
                   corDestaque: const Color(0xFFFA243C),
-                  appUri: Uri.parse('music://music.apple.com'),
                   webUri: Uri.parse('https://music.apple.com'),
                 ),
               ),
@@ -858,29 +863,20 @@ class AmbienteSonoroScreen extends StatelessWidget {
   Future<void> _abrirServicoExterno(
     BuildContext context, {
     required String nomeServico,
-    required Uri appUri,
     required Uri webUri,
   }) async {
     try {
-      final abriuApp = await launchUrl(
-        appUri,
-        mode: LaunchMode.externalApplication,
-      );
-      if (abriuApp) return;
-    } catch (_) {}
-
-    try {
-      final abriuWeb = await launchUrl(
+      final abriu = await launchUrl(
         webUri,
         mode: LaunchMode.externalApplication,
       );
-      if (abriuWeb) return;
+      if (abriu) return;
     } catch (_) {}
 
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Não foi possível abrir o $nomeServico neste dispositivo.'),
+          content: Text('Não foi possível abrir o $nomeServico.'),
         ),
       );
     }
@@ -892,14 +888,12 @@ class AmbienteSonoroScreen extends StatelessWidget {
     required String subtitulo,
     required IconData icone,
     required Color corDestaque,
-    required Uri appUri,
     required Uri webUri,
   }) {
     return GestureDetector(
       onTap: () => _abrirServicoExterno(
         context,
         nomeServico: titulo,
-        appUri: appUri,
         webUri: webUri,
       ),
       child: Container(

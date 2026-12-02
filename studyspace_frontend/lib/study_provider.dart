@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'api_client.dart';
 
@@ -7,10 +7,12 @@ class StudyProvider extends ChangeNotifier {
   VoidCallback? _onUnauthorized;
 
   String? _boundUserId;
-  List<Map<String, dynamic>> disciplinas = [];
-  List<Map<String, dynamic>> tarefas = [];
+  List> disciplinas = [];
+  List> tarefas = [];
   int? disciplinaSelecionadaId;
   int totalMinutosHistorico = 0;
+  int _segundosFocadosSessao = 0;
+  final Map<int, int> _segundosExtrasPorDisciplina = {};
   bool carregandoDados = false;
   String? ultimoErro;
 
@@ -46,9 +48,11 @@ class StudyProvider extends ChangeNotifier {
     modoUltraFoco = false;
     ciclosConcluidosHoje = 0;
     disciplinaSelecionadaId = null;
-  List<Map<String, dynamic>> disciplinas = [];
-  List<Map<String, dynamic>> tarefas = [];
+    disciplinas = [];
+    tarefas = [];
     totalMinutosHistorico = 0;
+    _segundosFocadosSessao = 0;
+    _segundosExtrasPorDisciplina.clear();
     ultimoErro = null;
     segundosRestantes = 25 * 60;
     tempoTotalCiclo = 25 * 60;
@@ -81,22 +85,12 @@ class StudyProvider extends ChangeNotifier {
     return (m['break_minutes'] as int?) ?? 5;
   }
 
-  int get segundosDecorridosNoCiclo {
-    if (modoPausa) return 0;
-    final decorridos = tempoTotalCiclo - segundosRestantes;
-    return decorridos.clamp(0, tempoTotalCiclo);
-  }
-
   int segundosTotaisDisciplina(Map<String, dynamic> disciplina) {
     final baseMinutos = (disciplina['studied_minutes'] as int?) ?? 0;
-    final baseSegundos = baseMinutos * 60;
-
-    final atual = materiaAtual;
-    final ehAtiva = atual != null && atual['id'] == disciplina['id'];
-    if (ehAtiva && !modoPausa && segundosDecorridosNoCiclo > 0) {
-      return baseSegundos + segundosDecorridosNoCiclo;
-    }
-    return baseSegundos;
+    final id = disciplina['id'];
+    final extraSegundos =
+        id is int ? (_segundosExtrasPorDisciplina[id] ?? 0) : 0;
+    return (baseMinutos * 60) + extraSegundos;
   }
 
   int get totalSegundosFocadosAoVivo {
@@ -104,10 +98,7 @@ class StudyProvider extends ChangeNotifier {
         ? totalMinutosHistorico
         : disciplinas.fold<int>(
             0, (soma, d) => soma + ((d['studied_minutes'] as int?) ?? 0));
-    final extra = (!modoPausa && segundosDecorridosNoCiclo > 0)
-        ? segundosDecorridosNoCiclo
-        : 0;
-    return (baseMinutos * 60) + extra;
+    return (baseMinutos * 60) + _segundosFocadosSessao;
   }
 
   double get progressoCircular {
@@ -201,6 +192,14 @@ class StudyProvider extends ChangeNotifier {
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) async {
       if (segundosRestantes > 0) {
         segundosRestantes--;
+        if (!modoPausa) {
+          _segundosFocadosSessao++;
+          final atualId = materiaAtual?['id'];
+          if (atualId is int) {
+            _segundosExtrasPorDisciplina[atualId] =
+                (_segundosExtrasPorDisciplina[atualId] ?? 0) + 1;
+          }
+        }
         notifyListeners();
       } else {
         await _finalizarCiclo();
@@ -235,6 +234,8 @@ class StudyProvider extends ChangeNotifier {
             'subject_id': disciplinaSelecionadaId,
             'minutes': minutosEstudados,
           });
+          _segundosFocadosSessao = 0;
+          _segundosExtrasPorDisciplina.clear();
           await carregarDados();
         } on ApiUnauthorizedException {
           _onUnauthorized?.call();
@@ -316,6 +317,7 @@ class StudyProvider extends ChangeNotifier {
     if (api == null || !api.hasToken) return false;
     try {
       await api.delete('/subjects/$id');
+      _segundosExtrasPorDisciplina.remove(id);
       await carregarDados();
       return true;
     } on ApiUnauthorizedException {
@@ -380,6 +382,8 @@ class StudyProvider extends ChangeNotifier {
     try {
       await api.delete('/account/data');
       ciclosConcluidosHoje = 0;
+      _segundosFocadosSessao = 0;
+      _segundosExtrasPorDisciplina.clear();
       await carregarDados();
       return true;
     } on ApiUnauthorizedException {

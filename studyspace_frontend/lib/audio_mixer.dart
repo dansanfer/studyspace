@@ -285,6 +285,32 @@ class AudioMixerProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> playMusicIfNeeded() async {
+    if (isMusicPlaying) return;
+    _switchToken++;
+    isMusicPlaying = true;
+    musicError = null;
+    notifyListeners();
+
+    try {
+      if (_musicPlayer.audioSource == null) {
+        await _loadTrackSource(
+          currentTrackIndex,
+          autoPlay: true,
+          forceReload: true,
+        );
+      } else {
+        await _musicPlayer.play();
+      }
+    } catch (_) {
+      await _loadTrackSource(
+        currentTrackIndex,
+        autoPlay: true,
+        forceReload: true,
+      );
+    }
+  }
+
   Future<void> selectTrack(int index, {bool autoPlayWhenSelected = true}) async {
     if (index < 0 || index >= playlist.length) return;
     final shouldPlay = autoPlayWhenSelected ? true : isMusicPlaying;
