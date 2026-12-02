@@ -5,15 +5,13 @@ class MusicTrack {
   final String id;
   final String title;
   final String artistBpm;
-  final String? assetPath;
-  final String? url;
+  final String assetPath;
 
   const MusicTrack({
     required this.id,
     required this.title,
     required this.artistBpm,
-    this.assetPath,
-    this.url,
+    required this.assetPath,
   });
 }
 
@@ -28,47 +26,36 @@ class AudioMixerProvider extends ChangeNotifier {
 
   final List<MusicTrack> playlist = const [
     MusicTrack(
-      id: 'late-night',
+      id: 'lofi-1',
       title: 'Late Night Notes',
       artistBpm: 'Lofi Beats · 84 BPM',
-      assetPath: 'assets/audio/lofi_late_night.mp3',
-      url: 'https://cdn.pixabay.com/download/audio/2022/05/27/audio_1808fbf07a.mp3',
+      assetPath: 'assets/audio/lofi_1.mp3',
     ),
     MusicTrack(
-      id: 'soft-piano',
-      title: 'Quiet Library Piano',
-      artistBpm: 'Piano Foco · 68 BPM',
-      assetPath: 'assets/audio/piano_quiet.mp3',
-      url: 'https://cdn.pixabay.com/download/audio/2022/10/25/audio_946b0939c8.mp3',
-    ),
-    MusicTrack(
-      id: 'deep-synth',
-      title: 'Horizon Pulse',
-      artistBpm: 'Ambient Synth · 76 BPM',
-      assetPath: 'assets/audio/synth_horizon.mp3',
-      url: 'https://cdn.pixabay.com/download/audio/2022/08/02/audio_884fe92c21.mp3',
-    ),
-    MusicTrack(
-      id: 'rain-study',
+      id: 'lofi-2',
       title: 'Midnight Study Session',
       artistBpm: 'Chillhop · 80 BPM',
-      assetPath: 'assets/audio/lofi_midnight.mp3',
-      url: 'https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3',
+      assetPath: 'assets/audio/lofi_2.mp3',
+    ),
+    MusicTrack(
+      id: 'piano-focus',
+      title: 'Quiet Library Piano',
+      artistBpm: 'Piano Foco · 68 BPM',
+      assetPath: 'assets/audio/piano_focus.mp3',
+    ),
+    MusicTrack(
+      id: 'ambient-synth',
+      title: 'Horizon Pulse',
+      artistBpm: 'Ambient Synth · 76 BPM',
+      assetPath: 'assets/audio/ambient_synth.mp3',
     ),
   ];
 
   final Map<String, String> _ambientAssets = const {
-    'chuva': 'assets/audio/amb_rain.mp3',
-    'cafe': 'assets/audio/amb_cafe.mp3',
-    'brisa': 'assets/audio/amb_breeze.mp3',
-    'vento': 'assets/audio/amb_wind.mp3',
-  };
-
-  final Map<String, String> _ambientUrls = const {
-    'chuva': 'https://cdn.pixabay.com/download/audio/2022/03/15/audio_c8c8a73467.mp3',
-    'cafe': 'https://cdn.pixabay.com/download/audio/2022/03/10/audio_c8c8a73467.mp3',
-    'brisa': 'https://cdn.pixabay.com/download/audio/2021/09/06/audio_884fe92c21.mp3',
-    'vento': 'https://cdn.pixabay.com/download/audio/2022/02/22/audio_d1718ab41b.mp3',
+    'chuva': 'assets/audio/rain.mp3',
+    'cafe': 'assets/audio/cafe.mp3',
+    'brisa': 'assets/audio/forest_breeze.mp3',
+    'vento': 'assets/audio/night_wind.mp3',
   };
 
   int currentTrackIndex = 0;
@@ -76,8 +63,8 @@ class AudioMixerProvider extends ChangeNotifier {
   String? musicError;
 
   final Map<String, double> ambientVolumes = {
-    'chuva': 0.65,
-    'cafe': 0.32,
+    'chuva': 0.50,
+    'cafe': 0.0,
     'brisa': 0.0,
     'vento': 0.0,
   };
@@ -118,61 +105,39 @@ class AudioMixerProvider extends ChangeNotifier {
 
     final track = playlist[currentTrackIndex];
     try {
-      if (track.assetPath != null) {
-        await _musicPlayer.setAsset(track.assetPath!);
-      } else if (track.url != null) {
-        await _musicPlayer.setUrl(track.url!);
-      }
+      await _musicPlayer.setAsset(track.assetPath);
       if (autoPlay) {
         await _musicPlayer.play();
         isMusicPlaying = true;
       }
     } catch (_) {
-      if (track.url != null) {
-        try {
-          await _musicPlayer.setUrl(track.url!);
-          if (autoPlay) {
-            await _musicPlayer.play();
-            isMusicPlaying = true;
-          }
-          notifyListeners();
-          return;
-        } catch (_) {}
-      }
       isMusicPlaying = false;
-      musicError = 'Áudio indisponível no momento';
+      musicError = 'Arquivo não encontrado em ${track.assetPath}';
     }
     notifyListeners();
   }
 
-  Future<void> _prepareAmbientSource(String key, {required bool playIfReady}) async {
+  Future<void> _prepareAmbientSource(
+    String key, {
+    required bool playIfReady,
+  }) async {
     final player = _ambientPlayers[key];
     if (player == null) return;
     ambientErrors[key] = null;
 
     final assetPath = _ambientAssets[key];
-    final fallbackUrl = _ambientUrls[key];
+    if (assetPath == null) {
+      ambientErrors[key] = 'Sem fonte de áudio';
+      return;
+    }
 
     try {
-      if (assetPath != null) {
-        await player.setAsset(assetPath);
-      } else if (fallbackUrl != null) {
-        await player.setUrl(fallbackUrl);
-      }
+      await player.setAsset(assetPath);
       if (playIfReady) {
         await player.play();
       }
     } catch (_) {
-      if (fallbackUrl != null) {
-        try {
-          await player.setUrl(fallbackUrl);
-          if (playIfReady) {
-            await player.play();
-          }
-          return;
-        } catch (_) {}
-      }
-      ambientErrors[key] = 'Sem fonte de áudio';
+      ambientErrors[key] = 'Arquivo não encontrado em $assetPath';
     }
   }
 

@@ -20,6 +20,7 @@ dependencies:
   shared_preferences: any
   sqflite: any
   path: any
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -27,3 +28,12 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/audio/ambient_synth.mp3
+    - assets/audio/cafe.mp3
+    - assets/audio/forest_breeze.mp3
+    - assets/audio/lofi_1.mp3
+    - assets/audio/lofi_2.mp3
+    - assets/audio/night_wind.mp3
+    - assets/audio/piano_focus.mp3
+    - assets/audio/rain.mp3
