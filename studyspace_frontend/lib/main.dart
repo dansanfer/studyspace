@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'app_theme.dart';
 import 'audio_mixer.dart';
 import 'auth_provider.dart';
@@ -787,6 +788,9 @@ class AmbienteSonoroScreen extends StatelessWidget {
                   subtitulo: 'Abrir app / foco',
                   icone: Icons.graphic_eq_rounded,
                   corDestaque: const Color(0xFF1DB954),
+                  appUri: Uri.parse('spotify:search:lofi%20study'),
+                  webUri:
+                      Uri.parse('https://open.spotify.com/search/lofi%20study'),
                 ),
               ),
               const SizedBox(width: 10),
@@ -797,6 +801,8 @@ class AmbienteSonoroScreen extends StatelessWidget {
                   subtitulo: 'Abrir app / foco',
                   icone: Icons.library_music_rounded,
                   corDestaque: const Color(0xFFFA243C),
+                  appUri: Uri.parse('music://music.apple.com'),
+                  webUri: Uri.parse('https://music.apple.com'),
                 ),
               ),
             ],
@@ -849,23 +855,53 @@ class AmbienteSonoroScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _abrirServicoExterno(
+    BuildContext context, {
+    required String nomeServico,
+    required Uri appUri,
+    required Uri webUri,
+  }) async {
+    try {
+      final abriuApp = await launchUrl(
+        appUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (abriuApp) return;
+    } catch (_) {}
+
+    try {
+      final abriuWeb = await launchUrl(
+        webUri,
+        mode: LaunchMode.externalApplication,
+      );
+      if (abriuWeb) return;
+    } catch (_) {}
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Não foi possível abrir o $nomeServico neste dispositivo.'),
+        ),
+      );
+    }
+  }
+
   Widget _buildMusicServiceBadge({
     required BuildContext context,
     required String titulo,
     required String subtitulo,
     required IconData icone,
     required Color corDestaque,
+    required Uri appUri,
+    required Uri webUri,
   }) {
     return GestureDetector(
-      onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Atalho $titulo pronto para integração externa (use url_launcher com seu link/playlist).',
-            ),
-          ),
-        );
-      },
+      onTap: () => _abrirServicoExterno(
+        context,
+        nomeServico: titulo,
+        appUri: appUri,
+        webUri: webUri,
+      ),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         decoration: BoxDecoration(
