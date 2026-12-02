@@ -123,14 +123,23 @@ class _EntryWithSplashState extends State<_EntryWithSplash> {
 
   @override
   Widget build(BuildContext context) {
-    if (!_done) {
-      return StudySpaceSplashScreen(
-        onFinished: () {
-          if (mounted) setState(() => _done = true);
-        },
-      );
-    }
-    return const AuthGate();
+    return Stack(
+      children: [
+        const AuthGate(),
+        AnimatedOpacity(
+          opacity: _done ? 0.0 : 1.0,
+          duration: const Duration(milliseconds: 450),
+          curve: Curves.easeInOut,
+          child: _done
+              ? const SizedBox.shrink()
+              : StudySpaceSplashScreen(
+                  onFinished: () {
+                    if (mounted) setState(() => _done = true);
+                  },
+                ),
+        ),
+      ],
+    );
   }
 }
 
